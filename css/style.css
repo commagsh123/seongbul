@@ -3367,8 +3367,8 @@ html, body {
 /* v2.7.6 전직업 공통 장비 2칸 · 하단 능력치 1줄 · 대형 장비 획득 배너 · 온라인 랭킹 */
 .equip-dual-bar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
+  grid-template-columns: 1fr;
+  gap: 4px;
   padding: 5px 6px;
   background: rgba(14, 14, 24, 0.72);
   border: 1px solid rgba(240, 194, 89, 0.34);
