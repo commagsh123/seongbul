@@ -1,0 +1,3294 @@
+/* =========================================================
+   main.js — 성불시켜드립니다 v1.0 메인 루프
+   10분+1분 이중 타이머 · 팩토리얼 업보 · 대시 입장 선공의 기세 · 지능형 AI · 3택 1 유물/패시브 · 소모품
+   ========================================================= */
+window.BES = window.BES || {};
+
+(function () {
+  const C = BES.CONFIG;
+
+  const stageEl = document.getElementById("stage");
+  const canvasEl = document.getElementById("game-canvas");
+  const ctx = canvasEl.getContext("2d");
+  const hudTop = document.getElementById("hud-top");
+  const hudBottom = document.getElementById("hud-bottom");
+  const touchLayer = document.getElementById("touch-layer");
+  const screenTitle = document.getElementById("screen-title");
+  const screenOpening = document.getElementById("screen-opening");
+  const modalShop = document.getElementById("modal-shop");
+  const modalBriefing = document.getElementById("modal-briefing");
+  const modalPause = document.getElementById("modal-pause");
+  const modalGameOver = document.getElementById("modal-gameover");
+  const portraitGuard = document.getElementById("portrait-guard");
+  const bannerToast = document.getElementById("banner-toast");
+  const bossCutin = document.getElementById("boss-cutin");
+  const conceptScroll = document.getElementById("concept-scroll");
+  const hiddenScroll = document.getElementById("hidden-scroll");
+  const portraitCanvas = document.getElementById("portrait-canvas");
+  const portraitFrame = document.getElementById("portrait-frame");
+  const portraitStateTag = document.getElementById("portrait-state-tag");
+
+  let selectedClass = "warrior";
+  let selectedDiff = "normal";
+  let selectedPartySize = 1;
+  let selectedMutator = "none";
+  let listeningAction = null;
+  const selectedBeasts = { suzaku: true, genbu: false, seiryu: false };
+  let guardDismissed = false;
+
+  const state = {
+    mode: "title",      // title | playing | shop | briefing | paused | gameover
+    scene: "outdoor",   // outdoor | entering | indoor
+    enterAnim: 0,
+    enteredViaDash: false,
+    purifyAnim: 0,
+    bossLootTimer: 0,
+    impactFrameTimer: 0,
+    zoomPulse: 0,
+    chromaTimer: 0,
+    chromaStrength: 0,
+    classId: "warrior",
+    diffId: "normal",
+    partySize: 1,
+    stageNum: 1,
+    highestReach: 1,
+    clearedStages: 0,
+    fastestStage1: null,
+    lastConceptId: null,
+    timerActive: false,
+    timeLeft: C.TIME_LIMIT,
+    stageTimeLeft: C.STAGE_TIME_LIMIT,
+    lastDrumSec: 11,
+    stageStartTime: C.TIME_LIMIT,
+    timeFreezeTimer: 0,
+    hitstop: 0,
+    shake: 0,
+    combo: 0,
+    nextEntityId: 1,
+
+    // 10분 판 전체(사망 후에도!) 유지되는 영구 성장 · 유물 · 패시브 · 비전
+    upgrades: { atk: 0, def: 0, hp: 0, spd: 0, tech: 0 },
+    equip: { weaponOwned: false, weaponLevel: -1, activeWeapon: "default", shieldLevel: -1 },
+    relics: {},               // { relicId: rank }
+    passives: [],             // [ passiveId, ... ] (최대 3)
+    stageExorciseTotals: {},
+    unlockedStageBuffs: {},
+    hiddenBuffStacks: {},
+
+    // v1.2.0 설정 · 채 정화 보상 (리롤 1회) · 칭호 상태
+    settings: BES.Systems.loadSettings(),
+    rewardChoices: [],
+    rewardPickedIdx: -1,
+    rewardRerollUsed: false,
+    runTitles: { primary: "수습 퇴마사", all: [] },
+    hofRegistered: false,
+
+    isMulti: false,
+    multiWaitingShop: false,
+    players: [],
+    player: null,
+    outdoor: null,
+    building: null,
+    decoy: null,
+    bindTraps: [],
+    debris: [],
+    beasts: [],
+    hostages: [],
+    projectiles: [],
+    hazards: [],
+    drops: [],
+    decals: [],
+    particles: [],
+    afterimages: [],
+    beams: [],
+    veinPulses: [],
+    rings: [],
+    ascensions: [],
+    summonPortals: [],
+    critSparks: [],
+    dmgIndicators: [],
+    floatTexts: [],
+
+    stats: {
+      stageScore: 0, totalScore: 0,
+      stageDmgDealt: 0, totalDmgDealt: 0,
+      stageDmgTaken: 0, totalDmgTaken: 0,
+      stageExorcised: 0, totalExorcised: 0,
+      stageDeaths: 0, totalDeaths: 0,
+      totalKarma: 0, totalCloseDodges: 0, totalParries: 0,
+      totalBackstabs: 0, totalLuckyExorcised: 0, totalBellsRung: 0, bossKills: 0
+    },
+    onEnterBuilding: handleEnterBuilding,
+    onPlayerDeath: handlePlayerDeath,
+    onStageClear: handleStageClear,
+    onBeastProc: handleBeastProc,
+    onHiddenBuffUnlock: handleHiddenBuffUnlock,
+    onToast: showToast
+  };
+
+  let toastTimer = 0;
+  let bossCutinTimer = 0;
+  let conceptScrollTimer = 0;
+  let hiddenScrollTimer = 0;
+
+  function getStageTimeLimit() {
+    const d = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
+    return d.stageTimeLimit || C.STAGE_TIME_LIMIT;
+  }
+
+  function showBossCutin(b) {
+    if (!bossCutin || !b || !b.bossGimmick) return;
+    let title = "보스 전각";
+    let desc = "강력한 저주가 서린 전각입니다.";
+    if (b.bossGimmick === "seal_pillars") {
+      title = "🔮 봉인 기둥의 사당";
+      desc = "보라색 봉인 기둥을 먼저 파괴해 악령핵 결계를 깨뜨리고 십자 저주파를 피하라!";
+    } else if (b.bossGimmick === "moving_core") {
+      title = "🌀 유랑하는 악령핵";
+      desc = "11초마다 전이하는 악령핵을 추적하고 보스 저주파 장판을 회피하라!";
+    } else if (b.bossGimmick === "mirror_room") {
+      title = "🪞 거울의 방";
+      desc = "환영 핵을 간파하고 진짜 악령핵을 찾아 정화하라!";
+    }
+    document.getElementById("bc-sub").textContent = "제 " + b.stageNum + " 채 보스 전각 · " + (state.diffId === "hard" ? "어려움" : "보통");
+    document.getElementById("bc-title").textContent = title;
+    document.getElementById("bc-desc").textContent = desc;
+    bossCutin.classList.remove("hidden");
+    bossCutinTimer = 2.4;
+    if (BES.Audio.bossCutin) BES.Audio.bossCutin();
+  }
+
+  function formatTime(sec) {
+    const s = Math.max(0, sec);
+    const m = Math.floor(s / 60);
+    const rem = s - m * 60;
+    const mm = m < 10 ? "0" + m : "" + m;
+    const ss = rem < 10 ? "0" + rem.toFixed(1) : rem.toFixed(1);
+    return mm + ":" + ss;
+  }
+
+  function showToast(msg) {
+    bannerToast.textContent = msg;
+    bannerToast.classList.remove("hidden");
+    toastTimer = 2.6;
+  }
+
+  function showConceptScroll(stageSpec) {
+    const con = stageSpec.concept;
+    const lvTag = stageSpec.entryLvAdd > 0
+      ? (" · 입장 " + stageSpec.entryLevel + "단 보정 · AI " + stageSpec.aiTier + "단")
+      : (" · 1채 기준선 · AI 1단");
+    document.getElementById("cs-stage").textContent = stageSpec.name + lvTag;
+    document.getElementById("cs-title").textContent = "저주 속성: " + con.name;
+    document.getElementById("cs-title").style.color = con.accent;
+    document.getElementById("cs-desc").textContent = con.desc;
+    conceptScroll.classList.remove("hidden");
+    conceptScrollTimer = 3.2;
+  }
+
+  function handleHiddenBuffUnlock(buff, stageNum, stacks) {
+    document.getElementById("hs-sub").textContent = "제 " + stageNum + " 채 숨겨진 성불 조건 달성 (5분 종료까지 유지)";
+    document.getElementById("hs-title").textContent = buff.icon + " " + buff.name + (stacks > 1 ? (" (" + stacks + "중첩)") : "");
+    document.getElementById("hs-title").style.color = buff.color;
+    document.getElementById("hs-desc").textContent = buff.desc;
+    hiddenScroll.classList.remove("hidden");
+    hiddenScrollTimer = 3.6;
+    renderLoadoutAndHiddenChips();
+  }
+
+  function renderLoadoutAndHiddenChips() {
+    const bar = document.getElementById("hud-badges-bar");
+    const wrap = document.getElementById("unified-badge-chips");
+    if (!bar || !wrap) return;
+    wrap.innerHTML = "";
+    let cnt = 0;
+
+    // 1) 수호 신수
+    ["suzaku", "genbu", "seiryu"].forEach(function (id) {
+      if (!selectedBeasts[id]) return;
+      const cfg = C.BEASTS[id];
+      const el = document.createElement("span");
+      el.className = "beast-chip " + id;
+      el.id = "chip-" + id;
+      el.title = "[신수] " + cfg.name + ": " + cfg.desc;
+      el.textContent = cfg.name;
+      wrap.appendChild(el);
+      cnt++;
+    });
+
+    // 1.5) v2.2 직업 전용 무기·방패 배지
+    const eqCls = C.EQUIPMENT && C.EQUIPMENT[state.classId];
+    if (eqCls && state.equip) {
+      if (state.equip.weaponOwned) {
+        const wChip = document.createElement("span");
+        wChip.className = "hidden-chip";
+        wChip.style.borderColor = eqCls.weapon.color;
+        wChip.style.color = eqCls.weapon.color;
+        wChip.title = "[무기] " + eqCls.weapon.name + (state.equip.weaponLevel > 0 ? (" +" + state.equip.weaponLevel) : "") + " ([Tab/V] 교체)";
+        wChip.textContent = eqCls.weapon.icon + (state.equip.weaponLevel > 0 ? ("+" + state.equip.weaponLevel) : "");
+        wrap.appendChild(wChip);
+        cnt++;
+      }
+      if (state.equip.shieldLevel >= 0) {
+        const sChip = document.createElement("span");
+        sChip.className = "hidden-chip";
+        sChip.style.borderColor = eqCls.shield.color;
+        sChip.style.color = eqCls.shield.color;
+        sChip.title = "[방패] " + eqCls.shield.name + (state.equip.shieldLevel > 0 ? (" +" + state.equip.shieldLevel) : "");
+        sChip.textContent = eqCls.shield.icon + (state.equip.shieldLevel > 0 ? ("+" + state.equip.shieldLevel) : "");
+        wrap.appendChild(sChip);
+        cnt++;
+      }
+    }
+
+    // 2) 유물
+    for (let i = 0; i < C.RELICS.length; i++) {
+      const r = C.RELICS[i];
+      const rk = state.relics[r.id] || 0;
+      if (rk <= 0) continue;
+      const chip = document.createElement("span");
+      chip.className = "hidden-chip";
+      chip.style.borderColor = r.color;
+      chip.style.color = r.color;
+      chip.title = "[유물] " + r.name + " " + rk + "단: " + r.shortDesc;
+      chip.textContent = r.icon + (rk > 1 ? rk : "");
+      wrap.appendChild(chip);
+      cnt++;
+    }
+
+    // 3) 공용 패시브
+    for (let i = 0; i < state.passives.length; i++) {
+      const pid = state.passives[i];
+      const pdef = C.PASSIVES.find(function (x) { return x.id === pid; });
+      if (!pdef) continue;
+      const chip = document.createElement("span");
+      chip.className = "hidden-chip passive-chip";
+      chip.style.borderColor = pdef.color;
+      chip.style.color = pdef.color;
+      chip.title = "[패시브] " + pdef.name + ": " + pdef.shortDesc;
+      chip.textContent = pdef.icon;
+      wrap.appendChild(chip);
+      cnt++;
+    }
+
+    // 3.5) v2.4 시너지 공명 배지
+    const activeSyns = BES.Systems.getActiveSynergies(state.relics, state.passives);
+    for (let i = 0; i < activeSyns.length; i++) {
+      const sy = activeSyns[i];
+      const chip = document.createElement("span");
+      chip.className = "synergy-chip";
+      chip.style.borderColor = sy.color;
+      chip.style.color = sy.color;
+      chip.title = "[공명] " + sy.name + ": " + sy.desc;
+      chip.textContent = "✦" + sy.name;
+      wrap.appendChild(chip);
+      cnt++;
+    }
+
+    // 4) 숨겨진 비전
+    for (let i = 0; i < C.HIDDEN_BUFFS.length; i++) {
+      const hb = C.HIDDEN_BUFFS[i];
+      const st = state.hiddenBuffStacks[hb.id] || 0;
+      if (st <= 0) continue;
+      const chip = document.createElement("span");
+      chip.className = "hidden-chip";
+      chip.style.borderColor = hb.color;
+      chip.style.color = hb.color;
+      chip.title = "[비전] " + hb.name + ": " + hb.shortDesc;
+      chip.textContent = hb.icon + (st > 1 ? ("×" + st) : "");
+      wrap.appendChild(chip);
+      cnt++;
+    }
+
+    if (cnt > 0) bar.classList.remove("hidden");
+    else bar.classList.add("hidden");
+  }
+
+  function syncDifficultyUI() {
+    const rec = BES.Systems.loadRecords();
+    const hardUnlocked = (rec.bestCleared || 0) >= 3 || state.clearedStages >= 3;
+    const hardBtn = document.getElementById("btn-diff-hard");
+    if (hardBtn) {
+      hardBtn.classList.toggle("locked", !hardUnlocked);
+      hardBtn.classList.toggle("hard-unlocked", hardUnlocked);
+      hardBtn.innerHTML = hardUnlocked
+        ? '<strong>🔥 어려움 (해금됨)</strong><small>채당 40초 · 강화 인질↑ · 공적 ×1.5</small>'
+        : '<strong>🔒 어려움 (3채 정화 해금)</strong><small>채당 40초 · 강화 인질↑ · 공적 ×1.5</small>';
+    }
+    if (!hardUnlocked && selectedDiff === "hard") selectedDiff = "normal";
+    document.querySelectorAll(".diff-select-grid .diff-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-diff") === selectedDiff);
+    });
+  }
+
+  let currentCodexTab = "hostages";
+  function renderCodex(tab) {
+    currentCodexTab = tab || currentCodexTab || "hostages";
+    const cx = BES.Systems.loadCodex();
+    const grid = document.getElementById("codex-grid");
+    const progPill = document.getElementById("codex-progress-pill");
+    if (!grid) return;
+
+    const hKeys = Object.keys(C.HOSTAGE_TYPES);
+    const eqList = [
+      { cls: "무사 무기", def: C.EQUIPMENT.warrior.weapon },
+      { cls: "무사 방패", def: C.EQUIPMENT.warrior.shield },
+      { cls: "포수 무기", def: C.EQUIPMENT.gunner.weapon },
+      { cls: "포수 방패", def: C.EQUIPMENT.gunner.shield },
+      { cls: "파계승 무기", def: C.EQUIPMENT.monk.weapon },
+      { cls: "파계승 방패", def: C.EQUIPMENT.monk.shield }
+    ];
+    const totalCount = hKeys.length + eqList.length + C.RELICS.length + C.PASSIVES.length + C.CODEX_TITLES.length;
+    let foundCount = 0;
+    hKeys.forEach(function (k) { if ((cx.hostages[k] || 0) > 0) foundCount++; });
+    eqList.forEach(function (it) { if (typeof cx.equips[it.def.id] === "number" && cx.equips[it.def.id] >= 0) foundCount++; });
+    C.RELICS.forEach(function (r) { if ((cx.relics[r.id] || 0) > 0) foundCount++; });
+    C.PASSIVES.forEach(function (p) { if (cx.passives[p.id]) foundCount++; });
+    C.CODEX_TITLES.forEach(function (t) { if (cx.titles[t.name]) foundCount++; });
+    if (progPill) {
+      progPill.textContent = "수집률 " + Math.round((foundCount / Math.max(1, totalCount)) * 100) + "% (" + foundCount + "/" + totalCount + ")";
+    }
+
+    document.querySelectorAll(".codex-tab").forEach(function (tb) {
+      tb.classList.toggle("active", tb.getAttribute("data-tab") === currentCodexTab);
+    });
+    grid.innerHTML = "";
+
+    if (currentCodexTab === "hostages") {
+      hKeys.forEach(function (k) {
+        const def = C.HOSTAGE_TYPES[k];
+        const cnt = cx.hostages[k] || 0;
+        const card = document.createElement("div");
+        card.className = "codex-card " + (cnt > 0 ? "unlocked" : "locked");
+        card.innerHTML =
+          '<div class="cx-head"><span class="muted">' + (def.tier ? (def.tier + "단계") : "특수") + '</span><span class="jade-text">' + (cnt > 0 ? ("성불 " + cnt + "회") : "미발견") + '</span></div>' +
+          '<div class="cx-name" style="color:' + (cnt > 0 ? def.color : "#7e788a") + '">' + (cnt > 0 ? def.name : "???") + '</div>' +
+          '<div class="cx-desc">' + (cnt > 0 ? ("체력 " + def.hp + " · 공 " + def.atk + " · 영혼석 " + def.soulValue + "개") : "전각에서 부적으로 성불시키면 도감에 등록됩니다.") + '</div>';
+        grid.appendChild(card);
+      });
+    } else if (currentCodexTab === "equips") {
+      eqList.forEach(function (it) {
+        const bestLv = (cx.equips && typeof cx.equips[it.def.id] === "number") ? cx.equips[it.def.id] : -1;
+        const unlocked = bestLv >= 0;
+        const card = document.createElement("div");
+        card.className = "codex-card " + (unlocked ? "unlocked" : "locked");
+        card.innerHTML =
+          '<div class="cx-head"><span class="gold-text">' + it.cls + '</span><span class="cyan-text">' + (unlocked ? ("최고 +" + bestLv + "강") : "미발견") + '</span></div>' +
+          '<div class="codex-equip-row">' +
+            '<img class="codex-equip-icon" src="assets/sprites/' + it.def.imgKey + '.png" alt="" />' +
+            '<div><div class="cx-name" style="color:' + (unlocked ? it.def.color : "#7e788a") + '">' + (unlocked ? it.def.name : "???") + '</div>' +
+            '<div class="cx-desc">' + (unlocked ? it.def.shortDesc : "영혼상점(25석) 구매 또는 보스 전각 드랍으로 등록됩니다.") + '</div></div>' +
+          '</div>';
+        grid.appendChild(card);
+      });
+    } else if (currentCodexTab === "gear") {
+      C.RELICS.forEach(function (r) {
+        const rk = cx.relics[r.id] || 0;
+        const card = document.createElement("div");
+        card.className = "codex-card " + (rk > 0 ? "unlocked" : "locked");
+        card.innerHTML =
+          '<div class="cx-head"><span class="gold-text">유물</span><span class="cyan-text">' + (rk > 0 ? ("최고 " + rk + "단") : "미발견") + '</span></div>' +
+          '<div class="cx-name" style="color:' + (rk > 0 ? r.color : "#7e788a") + '">' + (rk > 0 ? (r.icon + " " + r.name) : "???") + '</div>' +
+          '<div class="cx-desc">' + (rk > 0 ? r.shortDesc : "채 정화 전리품에서 획득하면 등록됩니다.") + '</div>';
+        grid.appendChild(card);
+      });
+      C.PASSIVES.forEach(function (p) {
+        const has = !!cx.passives[p.id];
+        const tag = p.classOnly ? (p.classOnly === "warrior" ? "무사 각성" : (p.classOnly === "monk" ? "파계승 각성" : "포수 각성")) : "공용 패시브";
+        const card = document.createElement("div");
+        card.className = "codex-card " + (has ? "unlocked" : "locked");
+        card.innerHTML =
+          '<div class="cx-head"><span class="jade-text">' + tag + '</span><span class="cyan-text">' + (has ? "획득 완료" : "미발견") + '</span></div>' +
+          '<div class="cx-name" style="color:' + (has ? p.color : "#7e788a") + '">' + (has ? (p.icon + " " + p.name) : "???") + '</div>' +
+          '<div class="cx-desc">' + (has ? p.shortDesc : "채 정화 전리품에서 획득하면 등록됩니다.") + '</div>';
+        grid.appendChild(card);
+      });
+    } else {
+      C.CODEX_TITLES.forEach(function (t) {
+        const has = !!cx.titles[t.name];
+        const card = document.createElement("div");
+        card.className = "codex-card " + (has ? "unlocked" : "locked");
+        card.innerHTML =
+          '<div class="cx-head"><span class="gold-text">칭호</span><span class="jade-text">' + (has ? "🏅 달성" : "미달성") + '</span></div>' +
+          '<div class="cx-name" style="color:' + (has ? "#ffe26a" : "#7e788a") + '">' + (has ? t.name : "???") + '</div>' +
+          '<div class="cx-desc">' + t.desc + '</div>';
+        grid.appendChild(card);
+      });
+    }
+  }
+
+  function openCodexModal() {
+    BES.Audio.uiClick();
+    renderCodex(currentCodexTab);
+    document.getElementById("modal-codex").classList.remove("hidden");
+  }
+
+  function renderBestRecordsOnTitle() {
+    syncDifficultyUI();
+    const rec = BES.Systems.loadRecords();
+    const el = document.getElementById("title-records-text");
+    if (!el) return;
+    if (rec.totalRuns <= 0) {
+      el.textContent = "아직 출정 기록이 없습니다. 5분 안에 최대한 많은 채를 정화해 보세요!";
+    } else {
+      const fastStr = rec.fastestStage1 !== null ? (" · 1채 최단 " + formatTime(rec.fastestStage1)) : "";
+      el.textContent =
+        "최다 정화 " + rec.bestCleared + "채 (최고 제 " + rec.bestReach + " 채) · 최고 공적 " +
+        rec.bestScore.toLocaleString() + fastStr;
+    }
+  }
+
+  function updateViewportScale() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const scale = Math.min(vw / C.WIDTH, vh / C.HEIGHT);
+    stageEl.style.transform = "translate(-50%, -50%) scale(" + scale.toFixed(5) + ")";
+
+    const isPortraitMobile = (vh > vw) && (vw < 900) && (("ontouchstart" in window) || navigator.maxTouchPoints > 0);
+    if (isPortraitMobile && !guardDismissed) portraitGuard.classList.remove("hidden");
+    else portraitGuard.classList.add("hidden");
+  }
+
+  function toggleFullscreen(tryLandscape) {
+    const docEl = document.documentElement;
+    if (!document.fullscreenElement) {
+      if (docEl.requestFullscreen) {
+        docEl.requestFullscreen().then(function () {
+          if (tryLandscape && screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock("landscape").catch(function () {});
+          }
+        }).catch(function () {});
+      }
+    } else if (document.exitFullscreen) {
+      document.exitFullscreen().catch(function () {});
+    }
+  }
+
+  function clearCombatArrays() {
+    state.hostages = [];
+    state.projectiles = [];
+    state.hazards = [];
+    state.drops = [];
+    state.decals = [];
+    state.debris = [];
+    state.bindTraps = [];
+    state.decoy = null;
+    state.particles = [];
+    state.afterimages = [];
+    state.beams = [];
+    state.veinPulses = [];
+    state.rings = [];
+    state.ascensions = [];
+    state.summonPortals = [];
+    state.critSparks = [];
+    state.dmgIndicators = [];
+    state.floatTexts = [];
+  }
+
+  function setupBeastsForIndoor(building) {
+    state.beasts = [];
+    ["suzaku", "genbu", "seiryu"].forEach(function (id) {
+      if (!selectedBeasts[id]) return;
+      const cfg = C.BEASTS[id];
+      const pos = building.beastPositions[cfg.anchor] || { x: building.arena.left + 120, y: building.arena.top + 100 };
+      state.beasts.push({
+        id: id, x: pos.x, y: pos.y,
+        timer: cfg.interval * (0.6 + Math.random() * 0.4),
+        bob: Math.random() * 6.28,
+        procGlow: 0
+      });
+    });
+    renderLoadoutAndHiddenChips();
+  }
+
+  function enterOutdoorStage(stageNum, keepProgress, bannerMsg, fastSpawn) {
+    state.stageNum = stageNum;
+    if (stageNum > state.highestReach) state.highestReach = stageNum;
+    state.scene = "outdoor";
+    state.enterAnim = 0;
+    state.enteredViaDash = false;
+    state.purifyAnim = 0;
+    state.impactFrameTimer = 0;
+    state.stageTimeLeft = getStageTimeLimit();
+    state.lastDrumSec = 11;
+    state.building = null;
+    state.outdoor = BES.MapBuilder.createOutdoorMap(stageNum, state.partySize);
+    clearCombatArrays();
+    BES.Camera.reset(C.WIDTH, C.HEIGHT, C.WIDTH / 2, C.HEIGHT / 2);
+
+    state.bossLootTimer = 0;
+    state.player = BES.Entities.createPlayer(
+      state.classId,
+      state.diffId,
+      state.upgrades,
+      keepProgress,
+      state.hiddenBuffStacks,
+      state.relics,
+      state.passives,
+      state.equip
+    );
+    const sp = fastSpawn ? state.outdoor.fastSpawnPos : state.outdoor.spawnPos;
+    state.player.x = sp.x;
+    state.player.y = sp.y;
+    state.player.aimAngle = -Math.PI / 2;
+
+    const vReload = document.getElementById("vbtn-reload");
+    if (state.classId === "gunner") vReload.classList.remove("hidden");
+    else vReload.classList.add("hidden");
+
+    const vTac = document.getElementById("vbtn-tac");
+    if (vTac) vTac.innerHTML = (state.classId === "warrior" ? "칼등" : "짚인형") + "<br><small>F</small>";
+
+    renderLoadoutAndHiddenChips();
+    showToast(bannerMsg || ("제 " + stageNum + " 채 앞 노지 — 대시로 정문에 뛰어들면 선공의 기세 발동!"));
+  }
+
+  function enterIndoorDirect(stageNum, keepProgress, bannerMsg) {
+    state.stageNum = stageNum;
+    if (stageNum > state.highestReach) state.highestReach = stageNum;
+    state.outdoor = BES.MapBuilder.createOutdoorMap(stageNum, state.partySize);
+    state.bossLootTimer = 0;
+    state.player = BES.Entities.createPlayer(
+      state.classId, state.diffId, state.upgrades, keepProgress,
+      state.hiddenBuffStacks, state.relics, state.passives, state.equip
+    );
+    const vReload = document.getElementById("vbtn-reload");
+    if (state.classId === "gunner") vReload.classList.remove("hidden");
+    else vReload.classList.add("hidden");
+    const vTac = document.getElementById("vbtn-tac");
+    if (vTac) vTac.innerHTML = (state.classId === "warrior" ? "칼등" : "짚인형") + "<br><small>F</small>";
+
+    state.enteredViaDash = true; // 초고속 돌입 시 선공의 기세(3초 이속 +20%) 기본 부여!
+    BES.Audio.doorOpen();
+    finishEnterIndoor();
+    if (bannerMsg) showToast(bannerMsg);
+  }
+
+  function handleEnterBuilding(viaDash) {
+    if (state.scene !== "outdoor") return;
+    state.scene = "entering";
+    state.enterAnim = 0;
+    state.enteredViaDash = !!viaDash;
+    BES.Audio.doorOpen();
+  }
+
+  function pickRandomConceptId() {
+    const ids = C.CONCEPT_IDS;
+    let picked = ids[Math.floor(Math.random() * ids.length)];
+    if (picked === state.lastConceptId && ids.length > 1) {
+      picked = ids[Math.floor(Math.random() * ids.length)];
+    }
+    state.lastConceptId = picked;
+    return picked;
+  }
+
+  function finishEnterIndoor() {
+    const conceptId = pickRandomConceptId();
+    const diffCfg = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
+    const stageSpec = C.getStageSpec(state.stageNum, state.partySize, conceptId, state.player.level);
+    stageSpec.scoreMult = diffCfg.scoreMult || 1.0;
+
+    state.building = BES.MapBuilder.createIndoorBuilding(stageSpec, diffCfg);
+    BES.AI.buildGrid(state.building);
+    state.scene = "indoor";
+    state.purifyAnim = 0;
+    clearCombatArrays();
+
+    const p = state.player;
+    if (state.stageNum === 1 && selectedMutator && selectedMutator !== "none") {
+      if (selectedMutator === "charm2") p.talismans += 2;
+      else if (selectedMutator === "soul3") p.soulStones += 3;
+      else if (selectedMutator === "glass") { p.spd = Math.round(p.spd * 1.15); p.hp = Math.max(1, Math.round(p.hp * 0.8)); }
+      selectedMutator = "none";
+    }
+    p.x = state.building.entrySpawnPos.x;
+    p.y = state.building.entrySpawnPos.y;
+    p.invulnTimer = 1.5;
+
+    // v1.0 핵심 개선: 스테이지 입장 시 대시/공격/전술기 쿨타임 즉시 초기화!
+    p.dashCd = 0;
+    p.dashTimer = 0;
+    p.attackCd = 0;
+    p.tacticalCd = 0;
+
+    // 대시로 입장했다면 '선공의 기세' (3초간 이속 +20%) 발동!
+    if (state.enteredViaDash) {
+      p.vanguardTimer = 3.0;
+      BES.Entities.addFloatText(state, p.x, p.y - 42, "선공의 기세! 3초 이속 +20%", "#7cf2c8", true);
+      state.rings.push({ x: p.x, y: p.y, r: 10, maxR: 72, color: "#7cf2c8", life: 0.36, maxLife: 0.36 });
+    }
+    state.enteredViaDash = false;
+
+    BES.Camera.reset(state.building.worldW, state.building.worldH, p.x, p.y);
+    BES.AI.updateFlowField(0, p.x, p.y, true);
+
+    state.timerActive = true;
+    state.stageTimeLeft = getStageTimeLimit();
+    state.lastDrumSec = 11;
+    state.stageStartTime = state.timeLeft;
+
+    state.stats.stageScore = 0;
+    state.stats.stageDmgDealt = 0;
+    state.stats.stageDmgTaken = 0;
+    state.stats.stageExorcised = 0;
+    state.stats.stageDeaths = 0;
+
+    setupBeastsForIndoor(state.building);
+
+    for (let i = 0; i < stageSpec.initialSpawn; i++) {
+      BES.Entities.spawnHostage(state, i === 0 ? "melee1" : null);
+    }
+
+    BES.Audio.scrollReveal();
+    showConceptScroll(stageSpec);
+    if (state.building && state.building.bossGimmick) showBossCutin(state.building);
+    BES.Systems.emit("onStageEnter", { state: state, building: state.building, stageSpec: stageSpec });
+  }
+
+  function startNewRun() {
+    BES.Audio.uiClick();
+    if (BES.Net && BES.Net.isActive()) BES.Net.disconnect();
+    state.isMulti = false;
+    state.multiWaitingShop = false;
+    state.players = [];
+    state.classId = selectedClass;
+    state.diffId = selectedDiff;
+    state.partySize = selectedPartySize;
+    state.stageNum = 1;
+    state.highestReach = 1;
+    state.clearedStages = 0;
+    state.fastestStage1 = null;
+    state.lastConceptId = null;
+    state.timerActive = false;
+    state.timeLeft = C.TIME_LIMIT;
+    state.stageTimeLeft = getStageTimeLimit();
+    state.lastDrumSec = 11;
+    state.timeFreezeTimer = 0;
+    state.purifyAnim = 0;
+    state.combo = 0;
+
+    state.upgrades = { atk: 0, def: 0, hp: 0, spd: 0, tech: 0 };
+    state.equip = { weaponOwned: false, weaponLevel: -1, activeWeapon: "default", shieldLevel: -1 };
+    state.bossLootTimer = 0;
+    state.relics = {};
+    state.passives = [];
+    state.stageExorciseTotals = {};
+    state.unlockedStageBuffs = {};
+    state.hiddenBuffStacks = {};
+
+    state.stats = {
+      stageScore: 0, totalScore: 0,
+      stageDmgDealt: 0, totalDmgDealt: 0,
+      stageDmgTaken: 0, totalDmgTaken: 0,
+      stageExorcised: 0, totalExorcised: 0,
+      stageDeaths: 0, totalDeaths: 0,
+      totalKarma: 0, totalCloseDodges: 0, totalParries: 0,
+      totalBackstabs: 0, totalLuckyExorcised: 0, totalBellsRung: 0, bossKills: 0
+    };
+
+    screenTitle.classList.add("hidden");
+    modalShop.classList.add("hidden");
+    modalBriefing.classList.add("hidden");
+    modalPause.classList.add("hidden");
+    modalGameOver.classList.add("hidden");
+    conceptScroll.classList.add("hidden");
+    hiddenScroll.classList.add("hidden");
+    hudTop.classList.remove("hidden");
+    hudBottom.classList.remove("hidden");
+
+    enterOutdoorStage(1, null, null, false);
+    state.mode = "playing";
+  }
+
+  function returnToTitle(fromNetEvent) {
+    BES.Audio.uiClick();
+    if (BES.Net && BES.Net.isActive()) {
+      if (!fromNetEvent && BES.Net.isHost()) BES.Net.sendEndGame();
+      BES.Net.disconnect();
+    }
+    state.isMulti = false;
+    state.multiWaitingShop = false;
+    state.players = [];
+    state.mode = "title";
+    state.scene = "outdoor";
+    state.timerActive = false;
+    state.purifyAnim = 0;
+    hudTop.classList.add("hidden");
+    hudBottom.classList.add("hidden");
+    modalShop.classList.add("hidden");
+    modalBriefing.classList.add("hidden");
+    modalPause.classList.add("hidden");
+    modalGameOver.classList.add("hidden");
+    if (modalLobby) modalLobby.classList.add("hidden");
+    conceptScroll.classList.add("hidden");
+    hiddenScroll.classList.add("hidden");
+    screenTitle.classList.remove("hidden");
+    state.outdoor = BES.MapBuilder.createOutdoorMap(1, selectedPartySize);
+    state.building = null;
+    state.player = null;
+    clearCombatArrays();
+    renderBestRecordsOnTitle();
+  }
+
+  // ---------------------------------------------------------
+  // 사망 전용 팝업 영혼상점 (B안 가격 1→2→3→4→5 · 10분 시계 계속 흐름!)
+  // ---------------------------------------------------------
+  function renderShopModal(deathReason) {
+    const p = state.player;
+    const nextMult = BES.Entities.getDeathExpMult(state.stats.totalDeaths);
+    if (deathReason) {
+      document.getElementById("shop-title").textContent =
+        deathReason === "제한 시간 초과" ? (Math.round(getStageTimeLimit()) + "초 정화 제한 초과 — 영혼상점") : "혼백이 흩어졌습니다 — 영혼상점";
+    }
+    document.getElementById("shop-souls").textContent = p.soulStones;
+    document.getElementById("shop-timer").textContent = formatTime(state.timeLeft);
+    document.getElementById("shop-growth-pill").textContent = "성장 ×" + nextMult.toFixed(2).replace(/0$/, "");
+
+    const previewP = { classId: p.classId, level: 1, relics: state.relics, passives: state.passives, equip: state.equip };
+    const st = BES.Systems.computePlayerStats(previewP, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
+    document.getElementById("shop-stat-preview").textContent =
+      "재출격(1단) 예상 능력치 — 체력 " + Math.round(st.maxHp) +
+      " · 공격 " + Math.round(st.atk) +
+      " · 방어 " + Math.round(st.def) +
+      " · 공속 " + st.aspd.toFixed(2) +
+      " · 이속 " + Math.round(st.spd) +
+      (p.classId === "gunner" ? (" · 탄창 " + Math.round(st.magSize)) : "");
+
+    const grid = document.getElementById("shop-grid");
+    grid.innerHTML = "";
+    C.SHOP_ITEMS.forEach(function (item) {
+      const lv = state.upgrades[item.id] || 0;
+      const cost = item.baseCost + lv * item.costStep;
+      const btn = document.createElement("button");
+      btn.className = "shop-item";
+      btn.disabled = p.soulStones < cost;
+      btn.innerHTML =
+        '<div class="shop-key">[' + item.key + "] " + lv + "단</div>" +
+        '<div class="shop-name">' + item.name + "</div>" +
+        '<div class="shop-effect">' + item.desc + "</div>" +
+        '<div class="shop-cost">영혼석 ' + cost + "개</div>";
+      btn.addEventListener("click", function () { buyShopItem(item.id); });
+      grid.appendChild(btn);
+    });
+
+    // v2.4 직업 전용 무기([6]) / 전용 방패([7]) — 50석 구매 후 +1(20석) / +2(35석) / +3(50석) 직접 강화!
+    const respBtn = document.getElementById("btn-shop-respawn");
+    if (respBtn) {
+      if (state.isMulti && state.multiWaitingShop) {
+        const aliveCnt = BES.Entities.getAlivePlayers(state).length;
+        const bHpPct = state.building ? Math.round((state.building.hp / Math.max(1, state.building.maxHp)) * 100) : 0;
+        respBtn.disabled = true;
+        respBtn.textContent = "팀원 정화 대기 중... (생존 " + aliveCnt + "명 · 건물 " + bHpPct + "%)";
+      } else if (state.isMulti && !BES.Net.isHost()) {
+        respBtn.disabled = true;
+        respBtn.textContent = "방장이 1채 재출격을 시작할 때까지 대기 중...";
+      } else {
+        respBtn.disabled = false;
+        respBtn.textContent = "[엔터] 제 1 채 · 1단으로 즉시 재출격";
+      }
+    }
+    const eqGrid = document.getElementById("shop-equip-grid");
+    if (eqGrid && C.EQUIPMENT && C.EQUIPMENT[p.classId]) {
+      eqGrid.innerHTML = "";
+      const eqCls = C.EQUIPMENT[p.classId];
+      const baseCost = C.EQUIPMENT.shopCost || 25;
+      const enhCosts = C.EQUIPMENT.enhanceCosts || [10, 18, 28, 40, 55];
+      const maxEnh = C.EQUIPMENT.maxEnhance || 5;
+      [
+        { slot: "weapon", key: "6", def: eqCls.weapon, owned: state.equip.weaponOwned, lv: Math.max(0, state.equip.weaponLevel) },
+        { slot: "shield", key: "7", def: eqCls.shield, owned: state.equip.shieldLevel >= 0, lv: Math.max(0, state.equip.shieldLevel) }
+      ].forEach(function (it) {
+        const isMax = it.owned && it.lv >= maxEnh;
+        const needCost = !it.owned ? baseCost : (isMax ? 0 : (enhCosts[it.lv] || 55));
+        const card = document.createElement("button");
+        card.className = "shop-equip-card" + (isMax ? " owned" : "");
+        card.disabled = isMax || (p.soulStones < needCost);
+        let statusTxt = "구매 " + needCost + "석";
+        if (isMax) statusTxt = "★ 최대 강화 (+" + maxEnh + ")";
+        else if (it.owned) statusTxt = "+" + (it.lv + 1) + "강 강화 (" + needCost + "석)";
+        const nameWithLv = it.def.name + (it.owned ? (" +" + it.lv) : "");
+        card.innerHTML =
+          '<img class="shop-equip-icon" src="assets/sprites/' + it.def.imgKey + '.png" alt="" />' +
+          '<div class="shop-equip-body">' +
+            '<div class="shop-equip-top"><span class="gold-text">[' + it.key + '] ' + (it.slot === "weapon" ? "전용 무기" : "전용 방패") + '</span><span class="' + (isMax ? "jade-text" : "cyan-text") + '">' + statusTxt + '</span></div>' +
+            '<div class="shop-equip-name" style="color:' + it.def.color + '">' + nameWithLv + '</div>' +
+            '<div class="shop-equip-desc">' + it.def.shortDesc + '</div>' +
+          '</div>';
+        card.addEventListener("click", function () { buyShopEquip(it.slot); });
+        eqGrid.appendChild(card);
+      });
+    }
+  }
+
+  function buyShopEquip(slot) {
+    if ((state.mode !== "shop" && !state.multiWaitingShop) || !state.player) return;
+    if (state.isMulti && !BES.Net.isHost()) {
+      BES.Net.sendClientAction("shop_equip", { slot: slot });
+      BES.Audio.pickup();
+      return;
+    }
+    const p = state.player;
+    const eqCls = C.EQUIPMENT && C.EQUIPMENT[p.classId];
+    if (!eqCls) return;
+    const baseCost = C.EQUIPMENT.shopCost || 25;
+    const enhCosts = C.EQUIPMENT.enhanceCosts || [10, 18, 28, 40, 55];
+    const maxEnh = C.EQUIPMENT.maxEnhance || 5;
+    if (slot === "weapon") {
+      if (!state.equip.weaponOwned) {
+        if (p.soulStones < baseCost) { BES.Audio.dryFire(); return; }
+        p.soulStones -= baseCost;
+        state.equip.weaponOwned = true;
+        state.equip.weaponLevel = 0;
+        state.equip.activeWeapon = "special";
+        if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.weapon.id, 0);
+        if (BES.Audio.equipDrop) BES.Audio.equipDrop(); else BES.Audio.pickup();
+        showToast("★ [" + eqCls.weapon.name + "] 구매 완료! 전투 중 [Tab/V]로 무기 교체 가능");
+      } else {
+        const curLv = Math.max(0, state.equip.weaponLevel);
+        if (curLv >= maxEnh) { BES.Audio.dryFire(); return; }
+        const need = enhCosts[curLv] || 55;
+        if (p.soulStones < need) { BES.Audio.dryFire(); return; }
+        p.soulStones -= need;
+        state.equip.weaponLevel = curLv + 1;
+        if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.weapon.id, state.equip.weaponLevel);
+        if (BES.Audio.equipDrop) BES.Audio.equipDrop(); else BES.Audio.pickup();
+        showToast("⚒ [" + eqCls.weapon.name + " +" + state.equip.weaponLevel + "] 강화 성공!");
+      }
+    } else if (slot === "shield") {
+      if (state.equip.shieldLevel < 0) {
+        if (p.soulStones < baseCost) { BES.Audio.dryFire(); return; }
+        p.soulStones -= baseCost;
+        state.equip.shieldLevel = 0;
+        if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.shield.id, 0);
+        BES.Entities.recalcPlayerStats(p, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
+        if (BES.Audio.equipDrop) BES.Audio.equipDrop(); else BES.Audio.pickup();
+        showToast("🛡 [" + eqCls.shield.name + "] 구매 및 장착 완료!");
+      } else {
+        const curLv = state.equip.shieldLevel;
+        if (curLv >= maxEnh) { BES.Audio.dryFire(); return; }
+        const need = enhCosts[curLv] || 55;
+        if (p.soulStones < need) { BES.Audio.dryFire(); return; }
+        p.soulStones -= need;
+        state.equip.shieldLevel = curLv + 1;
+        if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.shield.id, state.equip.shieldLevel);
+        BES.Entities.recalcPlayerStats(p, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
+        if (BES.Audio.equipDrop) BES.Audio.equipDrop(); else BES.Audio.pickup();
+        showToast("⚒ [" + eqCls.shield.name + " +" + state.equip.shieldLevel + "] 강화 성공!");
+      }
+    }
+    renderLoadoutAndHiddenChips();
+    renderShopModal();
+  }
+
+  function buyShopItemFor(p, itemId) {
+    const item = C.SHOP_ITEMS.find(function (x) { return x.id === itemId; });
+    if (!item || !p) return false;
+    const ups = p.upgrades || state.upgrades;
+    const lv = ups[item.id] || 0;
+    const cost = item.baseCost + lv * item.costStep;
+    if (p.soulStones < cost) return false;
+    p.soulStones -= cost;
+    ups[item.id] = lv + 1;
+    BES.Entities.recalcPlayerStats(p, ups, state.hiddenBuffStacks, p.relics || state.relics, p.passives || state.passives);
+    return true;
+  }
+
+  function buyShopItem(itemId) {
+    if (state.mode !== "shop" && !state.multiWaitingShop) return;
+    if (state.isMulti && !BES.Net.isHost()) {
+      BES.Net.sendClientAction("shop_buy", { itemId: itemId });
+      BES.Audio.pickup();
+      return;
+    }
+    if (!buyShopItemFor(state.player, itemId)) { BES.Audio.dryFire(); return; }
+    BES.Audio.pickup();
+    renderShopModal();
+  }
+
+  function handlePlayerDeath(reason, victimP) {
+    if (state.mode !== "playing") return;
+    BES.Audio.death();
+    state.stats.stageDeaths += 1;
+    state.stats.totalDeaths += 1;
+    state.combo = 0;
+
+    if (!state.isMulti) {
+      state.multiWaitingShop = false;
+      state.mode = "shop";
+      renderShopModal(reason || "체력 소진");
+      modalShop.classList.remove("hidden");
+      return;
+    }
+
+    // 멀티모드: 45초 초과(마기 폭발) 또는 전원 사망 시 전멸 -> 전원 상점 -> 1채 재시작
+    if (reason === "제한 시간 초과") {
+      for (let i = 0; i < state.players.length; i++) {
+        state.players[i].dead = true;
+        state.players[i].deaths = (state.players[i].deaths || 0) + 1;
+      }
+      state.multiWaitingShop = false;
+      state.mode = "shop";
+      renderShopModal(reason);
+      modalShop.classList.remove("hidden");
+      if (BES.Net.isHost()) BES.Net.sendHostEvent("wipe", { reason: reason });
+      return;
+    }
+
+    const vp = victimP || state.player;
+    if (vp) {
+      vp.dead = true;
+      vp.hp = 0;
+      vp.deaths = (vp.deaths || 0) + 1;
+    }
+    const aliveList = BES.Entities.getAlivePlayers(state);
+    if (aliveList.length === 0) {
+      state.multiWaitingShop = false;
+      state.mode = "shop";
+      renderShopModal("파티 전멸");
+      modalShop.classList.remove("hidden");
+      if (BES.Net.isHost()) BES.Net.sendHostEvent("wipe", { reason: "파티 전멸" });
+    } else {
+      showToast("💀 " + (vp ? vp.nick : "팀원") + " 혼백 소멸 — 채 정화 시 다음 채 1단으로 부활!");
+      if (vp === state.player) {
+        state.multiWaitingShop = true;
+        renderShopModal("팀원 정화 대기 중");
+        modalShop.classList.remove("hidden");
+      } else if (BES.Net.isHost() && vp && vp.pid) {
+        BES.Net.sendHostEvent("open_shop_wait", { reason: "팀원 정화 대기 중" }, vp.pid);
+      }
+    }
+  }
+
+  function respawnFromShop() {
+    if (state.mode !== "shop" || state.multiWaitingShop) return;
+    if (state.isMulti && !BES.Net.isHost()) return;
+    BES.Audio.uiClick();
+    modalShop.classList.add("hidden");
+    if (state.isMulti) {
+      respawnMultiWipe();
+      return;
+    }
+
+    const prev = state.player;
+    const expMult = BES.Entities.getDeathExpMult(state.stats.totalDeaths);
+
+    // v1.0 스피드업: 사망 재출격 시 노지 대기 없이 제 1 채 실내로 즉시 돌입!
+    enterIndoorDirect(
+      1,
+      {
+        level: 1,
+        exp: 0,
+        hp: null,
+        ammo: null,
+        consumable: prev.consumable,
+        wardCharges: 0,
+        talismans: Math.max(2, prev.talismans),
+        soulStones: prev.soulStones
+      },
+      "제 1 채 즉시 재돌입! (성장 ×" + expMult.toFixed(2).replace(/0$/, "") + " · 선공의 기세 발동!)"
+    );
+    state.mode = "playing";
+  }
+
+  // ---------------------------------------------------------
+  // 건물 정화 완료 결과표 + 조기 정화 보상 + 유물/패시브 3택 1
+  // ---------------------------------------------------------
+  function renderRewardChoices() {
+    const grid = document.getElementById("reward-grid");
+    if (!grid) return;
+    grid.innerHTML = "";
+    state.rewardChoices.forEach(function (ch, idx) {
+      const btn = document.createElement("button");
+      btn.className = "reward-card" + (state.rewardPickedIdx === idx ? " selected" : "");
+      btn.style.borderColor = state.rewardPickedIdx === idx ? "#ffe26a" : ch.color;
+      const slotHtml = ch.slotLabel ? ('<span class="rw-slot-pill">' + ch.slotLabel + '</span>') : "";
+      const diffHtml = ch.upgradeDesc ? ('<div class="rw-upgrade-diff">' + ch.upgradeDesc + '</div>') : "";
+      btn.innerHTML =
+        slotHtml +
+        '<div class="rw-head"><span class="rw-key">[' + (idx + 1) + "] " + ch.badge + '</span><span class="rw-icon" style="color:' + ch.color + '">' + ch.icon + "</span></div>" +
+        '<div class="rw-name" style="color:' + ch.color + '">' + ch.name + "</div>" +
+        '<div class="rw-desc">' + ch.shortDesc + "</div>" +
+        diffHtml;
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        state.rewardPickedIdx = idx;
+        renderRewardChoices();
+      });
+      grid.appendChild(btn);
+    });
+
+    const rrBtn = document.getElementById("btn-reward-reroll");
+    if (rrBtn && state.player) {
+      const canReroll = !state.rewardRerollUsed && state.player.soulStones >= 1;
+      rrBtn.disabled = !canReroll;
+      rrBtn.textContent = state.rewardRerollUsed
+        ? "🎲 새로고침 사용됨"
+        : ("🎲 새로고침 (-1석 · 보유 " + state.player.soulStones + ") [R]");
+    }
+  }
+
+  function rerollRewards() {
+    if (state.mode !== "briefing" || state.rewardRerollUsed || !state.player) return;
+    if (state.player.soulStones < 1) { BES.Audio.dryFire(); return; }
+    state.player.soulStones -= 1;
+    state.rewardRerollUsed = true;
+    const prevIds = state.rewardChoices.map(function (c) { return c.id; });
+    state.rewardChoices = BES.Systems.generateRewardChoices(state, prevIds);
+    state.rewardPickedIdx = 0;
+    BES.Audio.pickup();
+    renderRewardChoices();
+    showToast("🎲 영혼석 1개를 사용해 전리품 3장을 새로 뽑았습니다!");
+  }
+
+  function applySelectedReward() {
+    const idx = state.rewardPickedIdx >= 0 ? state.rewardPickedIdx : 0;
+    const ch = state.rewardChoices[idx];
+    if (!ch) return;
+    const prevSyns = BES.Systems.getActiveSynergies(state.relics, state.passives).map(function (s) { return s.id; });
+    if (ch.kind === "relic") {
+      state.relics[ch.id] = (state.relics[ch.id] || 0) + 1;
+      BES.Systems.recordCodexRelic(ch.id, state.relics[ch.id]);
+    } else if (ch.kind === "passive") {
+      if (state.passives.indexOf(ch.id) === -1 && state.passives.length < C.MAX_PASSIVE_SLOTS) {
+        state.passives.push(ch.id);
+      }
+      BES.Systems.recordCodexPassive(ch.id);
+    } else if (ch.kind === "bonus_tal") {
+      state.player.talismans += 4;
+    } else if (ch.kind === "bonus_soul") {
+      state.player.soulStones += 4;
+    } else if (ch.kind === "bonus_item") {
+      state.player.consumable = "ward_charm";
+    }
+    BES.Entities.recalcPlayerStats(state.player, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
+    renderLoadoutAndHiddenChips();
+    const nextSyns = BES.Systems.getActiveSynergies(state.relics, state.passives);
+    for (let i = 0; i < nextSyns.length; i++) {
+      if (prevSyns.indexOf(nextSyns[i].id) === -1) {
+        if (BES.Audio.synergyUnlock) BES.Audio.synergyUnlock();
+        showToast("✦ 시너지 공명 해금! [" + nextSyns[i].name + "] — " + nextSyns[i].shortDesc);
+      }
+    }
+  }
+
+  function handleStageClear() {
+    BES.Audio.stageClear();
+    const b = state.building;
+    state.clearedStages += 1;
+    if (b && b.bossGimmick) state.stats.bossKills = (state.stats.bossKills || 0) + 1;
+
+    // 조기 정화 보상: 1분 제한 중 남은 초당 공적 +20, 경험치 +2!
+    const remainSec = Math.max(0, Math.floor(state.stageTimeLeft));
+    const speedScore = remainSec * 20;
+    const speedExp = remainSec * 2;
+    if (speedExp > 0) BES.Entities.gainExp(state, speedExp);
+
+    state.stats.stageScore += b.stageSpec.clearScore + speedScore;
+    state.stats.totalScore += b.stageSpec.clearScore + speedScore;
+    const elapsed = Math.max(0, getStageTimeLimit() - state.stageTimeLeft);
+    if (b.stageNum === 1 && (state.fastestStage1 === null || elapsed < state.fastestStage1)) {
+      state.fastestStage1 = elapsed;
+    }
+
+    const sMult = (b && b.scoreMult) ? b.scoreMult : 1.0;
+    if (sMult > 1.0) {
+      const extra = Math.round(state.stats.stageScore * (sMult - 1.0));
+      state.stats.stageScore += extra;
+      state.stats.totalScore += extra;
+    }
+    state.rewardRerollUsed = false;
+    state.rewardChoices = BES.Systems.generateRewardChoices(state);
+    state.rewardPickedIdx = 0;
+
+    if (state.isMulti) {
+      state.multiWaitingShop = false;
+      modalShop.classList.add("hidden");
+      if (BES.Net.isHost()) BES.Net.sendHostEvent("stage_clear", { stageNum: b.stageNum });
+    }
+    state.mode = "briefing";
+    document.getElementById("briefing-title").textContent = "제 " + b.stageNum + " 채 정화 완료";
+    document.getElementById("briefing-badge").textContent = b.concept.name + " · 누적 " + state.clearedStages + "채";
+    document.getElementById("br-stage-score").textContent = state.stats.stageScore.toLocaleString();
+    document.getElementById("br-clear-time").textContent = formatTime(elapsed) + " (+" + speedScore + ")";
+    document.getElementById("br-total-score").textContent = state.stats.totalScore.toLocaleString();
+    document.getElementById("br-dmg-dealt").textContent = state.stats.stageDmgDealt.toLocaleString();
+    document.getElementById("br-dmg-taken").textContent = state.stats.stageDmgTaken.toLocaleString();
+    document.getElementById("br-exorcised").textContent = state.stats.stageExorcised + "명";
+    document.getElementById("br-deaths").textContent = "업보 " + (b.slainKarmaCount || 0) + "회";
+    document.getElementById("br-hp-carry").textContent =
+      "조기 정화 보너스(잔여 " + remainSec + "초): 공적 +" + speedScore + " · 경험치 +" + speedExp +
+      "  |  남은 체력 " + Math.ceil(state.player.hp) + "/" + state.player.maxHp + " 그대로 계승 (다음 채 입장 " + state.player.level + "단 기준)";
+    document.getElementById("btn-briefing-next").textContent = "선택 전리품 획득 & 제 " + (b.stageNum + 1) + " 채 즉시 돌입 [엔터]";
+    renderRewardChoices();
+    modalBriefing.classList.remove("hidden");
+  }
+
+  function advanceNextStage() {
+    if (state.mode !== "briefing") return;
+    if (state.isMulti && !BES.Net.isHost()) {
+      BES.Audio.uiClick();
+      const idx = state.rewardPickedIdx >= 0 ? state.rewardPickedIdx : 0;
+      BES.Net.sendClientAction("reward_pick", { idx: idx, ch: state.rewardChoices[idx] || null });
+      showToast("전리품 선택 완료! 방장이 다음 채로 이동할 때까지 대기 중...");
+      return;
+    }
+    BES.Audio.uiClick();
+    applySelectedReward();
+    modalBriefing.classList.add("hidden");
+    if (state.isMulti) {
+      advanceMultiNextStage();
+      return;
+    }
+    const prev = state.player;
+    enterIndoorDirect(
+      state.stageNum + 1,
+      {
+        level: prev.level,
+        exp: prev.exp,
+        hp: prev.hp, // 노힐: 이전 채 남은 체력 그대로 계승!
+        ammo: prev.ammo,
+        consumable: prev.consumable,
+        wardCharges: prev.wardCharges,
+        talismans: prev.talismans,
+        soulStones: prev.soulStones
+      },
+      "제 " + (state.stageNum + 1) + " 채 즉시 돌입! (입장 " + prev.level + "단 · 선공의 기세 발동!)"
+    );
+    state.mode = "playing";
+  }
+
+  function showFinalGameOver() {
+    state.mode = "gameover";
+    modalShop.classList.add("hidden");
+    modalBriefing.classList.add("hidden");
+    modalPause.classList.add("hidden");
+    conceptScroll.classList.add("hidden");
+    hiddenScroll.classList.add("hidden");
+
+    const saved = BES.Systems.saveRunRecord({
+      classId: state.classId,
+      score: state.stats.totalScore,
+      cleared: state.clearedStages,
+      reach: state.highestReach,
+      stage1Time: state.fastestStage1
+    });
+    state.runTitles = BES.Systems.evaluateRunTitles(state);
+    if (state.runTitles && state.runTitles.all) BES.Systems.recordCodexTitles(state.runTitles.all);
+    state.hofRegistered = false;
+
+    document.getElementById("go-title").textContent =
+      saved.isNewBest ? "★ 최고 기록 경신! 5분 퇴마 종료" : "5분 퇴마 작전 종료";
+    renderBuildSummary();
+    renderClassRecordsInto("go-class-records");
+    const entryBox = document.getElementById("go-arcade-entry");
+    const nameInput = document.getElementById("arcade-name-input");
+    if (entryBox && nameInput) {
+      if (BES.Systems.isHofEligible(state.stats.totalScore)) {
+        nameInput.value = state.settings.lastPlayerName || "";
+        entryBox.classList.remove("hidden");
+      } else {
+        entryBox.classList.add("hidden");
+      }
+    }
+    document.getElementById("go-subtitle").textContent =
+      "제한 시간 동안 총 " + state.clearedStages + "채를 정화했습니다! (최고 도달: 제 " + state.highestReach + " 채)";
+    document.getElementById("go-score").textContent = state.stats.totalScore.toLocaleString();
+    document.getElementById("go-cleared").textContent = state.clearedStages + "채 정화";
+    document.getElementById("go-stage").textContent = "제 " + state.highestReach + " 채";
+    document.getElementById("go-dmg-dealt").textContent = state.stats.totalDmgDealt.toLocaleString();
+    document.getElementById("go-dmg-taken").textContent = state.stats.totalDmgTaken.toLocaleString();
+    document.getElementById("go-exorcised").textContent = state.stats.totalExorcised + "명";
+    document.getElementById("go-deaths").textContent = state.stats.totalDeaths + "회";
+    modalGameOver.classList.remove("hidden");
+  }
+
+  function handleBeastProc(id, msg) {
+    showToast(msg);
+    const chip = document.getElementById("chip-" + id);
+    if (chip) {
+      chip.classList.add("proc");
+      setTimeout(function () { chip.classList.remove("proc"); }, 700);
+    }
+  }
+
+  function updatePauseSummary() {
+    const el = document.getElementById("pause-summary");
+    if (!el || !state.player) return;
+    const expMult = BES.Entities.getDeathExpMult(state.stats.totalDeaths);
+    const upSum = (state.upgrades.atk || 0) + (state.upgrades.def || 0) + (state.upgrades.hp || 0) +
+                  (state.upgrades.spd || 0) + (state.upgrades.tech || 0);
+    const relNames = [];
+    for (let i = 0; i < C.RELICS.length; i++) {
+      const r = C.RELICS[i];
+      if (state.relics[r.id] > 0) relNames.push(r.name + (state.relics[r.id] > 1 ? " " + state.relics[r.id] + "단" : ""));
+    }
+    const pasNames = state.passives.map(function (id) {
+      const f = C.PASSIVES.find(function (x) { return x.id === id; });
+      return f ? f.name : id;
+    });
+    const p = state.player;
+    const b = state.building;
+    const effSlow = b ? b.stageSpec.moveSlow * (1 - (p.slowResist || 0)) : 0;
+    const effSpd = Math.round(p.spd * (1 - effSlow));
+    el.innerHTML =
+      "<div>현재 능력치: <strong>공 " + p.atk + " · 방 " + p.def + " · 이속 " + effSpd + " · 치명 " + Math.round((p.critChance || 0) * 100) + "%</strong></div>" +
+      "<div>사망 성장 가속: <strong class='gold-text'>×" + expMult.toFixed(2).replace(/0$/, "") + "</strong> · 상점 강화: <strong>" + upSum + "회</strong></div>" +
+      "<div>보유 유물: <strong class='gold-text'>" + (relNames.length ? relNames.join(", ") : "없음") + "</strong></div>" +
+      "<div>공용 패시브: <strong class='jade-text'>" + (pasNames.length ? pasNames.join(", ") : "없음") + "</strong></div>" +
+      (function () {
+        const syns = BES.Systems.getActiveSynergies(state.relics, state.passives);
+        return syns.length ? ("<div>시너지 공명: <strong class='gold-text'>" + syns.map(function (s) { return "✦" + s.name; }).join(", ") + "</strong></div>") : "";
+      })();
+  }
+
+  function togglePause() {
+    if (state.mode === "playing") {
+      state.mode = "paused";
+      updatePauseSummary();
+      modalPause.classList.remove("hidden");
+      BES.Audio.uiClick();
+    } else if (state.mode === "paused") {
+      state.mode = "playing";
+      modalPause.classList.add("hidden");
+      BES.Audio.uiClick();
+    }
+  }
+
+  // ---------------------------------------------------------
+  // HUD & 초상화 실시간 갱신
+  // ---------------------------------------------------------
+  function renderPartySlots(player, partySize) {
+    const wrap = document.getElementById("party-slots");
+    if (!wrap) return;
+    if (state.isMulti && state.players && state.players.length > 0) {
+      let html = "";
+      for (let i = 0; i < state.players.length; i++) {
+        const pl = state.players[i];
+        const isMe = (pl === state.player);
+        const pct = Math.max(0, Math.min(100, Math.round((pl.hp / Math.max(1, pl.maxHp)) * 100)));
+        const stTxt = pl.dead ? '<span class="crimson-text">상점 대기</span>' : ('<span class="jade-text">' + pct + '%</span>');
+        html +=
+          '<div class="party-slot' + (isMe ? ' self-slot' : '') + '">' +
+          '<span>' + (pl.nick || pl.name) + ' <small class="gold-text">' + pl.level + '단</small></span>' +
+          stTxt + '</div>';
+      }
+      wrap.innerHTML = html;
+      return;
+    }
+    if (partySize <= 1) { wrap.innerHTML = ""; return; }
+    const pHpPct = Math.max(0, Math.min(100, Math.round((player.hp / Math.max(1, player.maxHp)) * 100)));
+    let html =
+      '<div class="party-slot self-slot">' +
+      '<span>1번 ' + player.name + ' <small class="gold-text">' + player.level + '단</small></span>' +
+      '<span class="jade-text">' + pHpPct + '%</span></div>';
+    for (let i = 2; i <= partySize; i++) {
+      html += '<div class="party-slot"><span class="muted">' + i + '번 인원 보정</span><span class="gold-text">건물×' + partySize + '</span></div>';
+    }
+    wrap.innerHTML = html;
+  }
+
+  function updateHud(time) {
+    if (!state.player) return;
+    const p = state.player;
+    const b = state.building;
+    const diffCfg = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
+    const expMult = BES.Entities.getDeathExpMult(state.stats.totalDeaths);
+
+    document.getElementById("hud-stage-label").textContent = "제 " + state.stageNum + " 채";
+    document.getElementById("hud-diff-badge").textContent = diffCfg.label + " · " + state.partySize + "인";
+    document.getElementById("hud-score").textContent = state.stats.totalScore.toLocaleString();
+    document.getElementById("hud-exp-mult").textContent = "×" + expMult.toFixed(2).replace(/0$/, "");
+
+    // 전체 10분 시계 + 채별 1분 시계 동시 갱신!
+    const timerBox = document.getElementById("timer-box");
+    timerBox.textContent = "전체 " + formatTime(state.timeLeft);
+    timerBox.classList.toggle("frozen", state.timeFreezeTimer > 0 || state.scene !== "indoor");
+    timerBox.classList.toggle("urgent", state.scene === "indoor" && state.timeLeft <= 45 && state.timeFreezeTimer <= 0);
+
+    const stTimerBox = document.getElementById("stage-timer-box");
+    stTimerBox.textContent = "정화 " + formatTime(state.stageTimeLeft);
+    stTimerBox.classList.toggle("frozen", state.timeFreezeTimer > 0 || state.scene !== "indoor");
+    stTimerBox.classList.toggle("urgent", state.scene === "indoor" && state.stageTimeLeft <= C.URGENT_STAGE_SEC && state.timeFreezeTimer <= 0);
+
+    if (state.mode === "shop") document.getElementById("shop-timer").textContent = formatTime(state.timeLeft);
+
+    const karmaBadge = document.getElementById("karma-badge");
+    if (state.scene === "indoor" && b) {
+      document.getElementById("boss-name").textContent = b.name;
+      const debTag = document.getElementById("boss-debuff");
+      debTag.textContent = b.concept.name + (b.entryLvAdd > 0 ? (" · " + b.entryLevel + "단") : "");
+      debTag.style.borderColor = b.concept.accent;
+      debTag.style.color = b.concept.accent;
+
+      const gimBadge = document.getElementById("boss-gimmick-badge");
+      if (gimBadge) {
+        if (b.bossGimmick === "seal_pillars") {
+          const left = b.pillars.filter(function (pl) { return pl.sealPillar && !pl.sealBroken; }).length;
+          gimBadge.textContent = left > 0 ? ("🔮 봉인 기둥 " + left + "개") : "🔮 봉인 해제";
+          gimBadge.classList.remove("hidden");
+        } else if (b.bossGimmick === "moving_core") {
+          gimBadge.textContent = "🌀 이동하는 핵";
+          gimBadge.classList.remove("hidden");
+        } else if (b.bossGimmick === "mirror_room") {
+          gimBadge.textContent = "🪞 거울의 방";
+          gimBadge.classList.remove("hidden");
+        } else {
+          gimBadge.classList.add("hidden");
+        }
+      }
+
+      if (b.slainKarmaCount > 0) {
+        const nextK = C.getKarmaFactorial(b.slainKarmaCount + 1);
+        karmaBadge.textContent = "업보 " + b.slainKarmaCount + "회 · 다음 ×" + nextK;
+        karmaBadge.classList.remove("hidden");
+      } else {
+        karmaBadge.classList.add("hidden");
+      }
+
+      const hpPct = Math.max(0, Math.min(100, (b.hp / Math.max(1, b.maxHp)) * 100));
+      document.getElementById("boss-hp-fill").style.width = hpPct.toFixed(1) + "%";
+      const bossTrail = document.getElementById("boss-hp-trail");
+      if (bossTrail) bossTrail.style.width = hpPct.toFixed(1) + "%";
+      document.getElementById("boss-hp-text").textContent = "건물 체력 " + Math.ceil(b.hp) + " / " + b.maxHp;
+
+      const shieldPct = Math.round(BES.Entities.getHostageShieldRatio(state) * 100);
+      const shieldPill = document.getElementById("core-shield-pill");
+      if (shieldPill) {
+        if (b.isolated) {
+          shieldPill.textContent = "★ 핵 고립 (+20%)";
+          shieldPill.className = "sub-pill shield-clear";
+        } else if (shieldPct > 0) {
+          shieldPill.textContent = "핵 보호 -" + shieldPct + "%";
+          shieldPill.className = "sub-pill shield-active";
+        } else {
+          shieldPill.textContent = "핵 피해 100%";
+          shieldPill.className = "sub-pill shield-clear";
+        }
+      }
+      const urgentTag = state.stageTimeLeft <= C.URGENT_STAGE_SEC ? "🔥역전 · " : "";
+      document.getElementById("scaling-badge").textContent = urgentTag + "AI " + b.aiTier + "단";
+      document.getElementById("hostage-count").textContent =
+        state.hostages.length + "/" + b.maxConcurrent + " (잔여 " + b.remainingPool + ")";
+    } else if (state.outdoor) {
+      karmaBadge.classList.add("hidden");
+      document.getElementById("boss-name").textContent = "제 " + state.stageNum + " 채 · " + state.outdoor.themeName + " 앞 노지";
+      const debTag = document.getElementById("boss-debuff");
+      debTag.textContent = state.stageNum >= 2 ? ("입장 시 " + p.level + "단 비례 강화") : "1채 기준선 · 45초 정화";
+      debTag.style.borderColor = "#c99d47";
+      debTag.style.color = "#ffe291";
+      document.getElementById("boss-hp-fill").style.width = "100%";
+      document.getElementById("boss-hp-text").textContent = "대시로 정문에 돌입하면 쿨타임 초기화 + 3초 선공의 기세!";
+      const sp = document.getElementById("core-shield-pill");
+      if (sp) { sp.textContent = "대시 돌입 시 3초 가속"; sp.className = "sub-pill"; }
+      document.getElementById("scaling-badge").textContent = state.outdoor.houseLabel + " (" + state.partySize + "인)";
+      document.getElementById("hostage-count").textContent = "입장 대기";
+    }
+
+    renderPartySlots(p, state.partySize);
+
+    // 하단 상태창
+    document.getElementById("player-title").textContent = p.level + "단 " + p.name;
+    document.getElementById("player-hp-text").textContent = Math.ceil(p.hp) + "/" + p.maxHp + (p.wardCharges > 0 ? " 🛡" : "");
+    const pHpPct = Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100));
+    const pHpFill = document.getElementById("player-hp-fill");
+    pHpFill.style.width = pHpPct.toFixed(1) + "%";
+    const pHpTrail = document.getElementById("player-hp-trail");
+    if (pHpTrail) pHpTrail.style.width = pHpPct.toFixed(1) + "%";
+    pHpFill.classList.toggle("danger", pHpPct <= 30);
+    document.getElementById("player-exp-fill").style.width = Math.min(100, (p.exp / p.expNext) * 100).toFixed(1) + "%";
+
+    document.getElementById("stat-tal").textContent = p.talismans;
+    document.getElementById("stat-soul").textContent = p.soulStones;
+    const bTal = document.getElementById("badge-tal");
+    if (bTal) bTal.classList.toggle("empty", p.talismans <= 0);
+    const bSoul = document.getElementById("badge-soul");
+    if (bSoul) bSoul.classList.toggle("empty", p.soulStones <= 0);
+
+    const dcLabel = document.getElementById("dock-class-label");
+    const dcFill = document.getElementById("dock-class-fill");
+    const dcVal = document.getElementById("dock-class-val");
+    // v2.2 방해 없는 무기 교체 알림 필 & 모바일 버튼 자동 갱신
+    const wsPill = document.getElementById("weapon-swap-pill");
+    const wsName = document.getElementById("ws-name");
+    const vSwapBtn = document.getElementById("vbtn-swap");
+    if (wsPill && wsName) {
+      if (p.equip && p.equip.weaponOwned && state.scene === "indoor") {
+        const eqW = C.EQUIPMENT[p.classId].weapon;
+        const isSpec = p.equip.activeWeapon === "special";
+        const wTitle = isSpec
+          ? (eqW.icon + " " + eqW.name + (p.equip.weaponLevel > 0 ? (" +" + p.equip.weaponLevel) : ""))
+          : (p.classId === "warrior" ? "⚔ 한국의 도" : (p.classId === "monk" ? "📿 염주" : "🔫 개조 권총"));
+        wsName.textContent = wTitle;
+        wsPill.classList.remove("hidden");
+        const wsTrack = document.getElementById("ws-bar-track");
+        const wsFill = document.getElementById("ws-bar-fill");
+        if (wsTrack && wsFill) {
+          if (p.swapBonusTimer > 0) {
+            wsTrack.classList.remove("hidden");
+            wsFill.style.width = Math.min(100, (p.swapBonusTimer / 1.5) * 100).toFixed(1) + "%";
+          } else {
+            wsTrack.classList.add("hidden");
+          }
+        }
+        if (vSwapBtn) vSwapBtn.classList.remove("hidden");
+      } else {
+        wsPill.classList.add("hidden");
+        if (vSwapBtn) vSwapBtn.classList.add("hidden");
+      }
+    }
+
+    const effMag = BES.Entities.getEffectiveMagSize(p) || p.magSize || 8;
+    const effRel = BES.Entities.getEffectiveReloadTime(p) || p.reloadTime || 1.2;
+    if (dcLabel && dcFill && dcVal) {
+      if (p.classId === "gunner") {
+        dcLabel.textContent = p.silverBullets > 0 ? "은탄" : (BES.Entities.isUsingSpecialWeapon(p) ? "산탄" : "탄환");
+        const pct = p.reloading
+          ? Math.min(100, (p.reloadElapsed / Math.max(0.1, effRel)) * 100)
+          : Math.min(100, (p.ammo / Math.max(1, effMag)) * 100);
+        dcFill.style.width = pct.toFixed(1) + "%";
+        dcFill.classList.toggle("silver", p.silverBullets > 0);
+        dcVal.textContent = p.reloading ? "장전중" : (p.ammo + "/" + effMag + (p.galeTimer > 0 ? "∞" : ""));
+      } else if (p.classId === "monk") {
+        dcLabel.textContent = "법력";
+        const pct = p.monkKarmaReady ? 100 : ((p.monkKarmaCount || 0) / 4) * 100;
+        dcFill.style.width = pct.toFixed(1) + "%";
+        dcFill.classList.remove("silver");
+        dcVal.textContent = p.monkKarmaReady ? "★강타" : ((p.monkKarmaCount || 0) + "/4");
+      } else {
+        dcLabel.textContent = "검심";
+        const pct = p.swordSoulReady ? 100 : (p.swordSoulCount / 5) * 100;
+        dcFill.style.width = pct.toFixed(1) + "%";
+        dcFill.classList.remove("silver");
+        dcVal.textContent = p.swordSoulReady ? "★준비" : (p.swordSoulCount + "/5");
+      }
+    }
+
+    let mood = "normal", tagText = "";
+    if (p.hurtFlash > 0) { mood = "hurt"; tagText = "피격"; }
+    else if (p.feverTimer > 0) { mood = "fever"; tagText = "피버"; }
+    else if (p.genbuInvuln > 0) { mood = "invincible"; tagText = "무적"; }
+    else if (p.poisonTimer > 0) { mood = "poisoned"; tagText = "중독"; }
+    else if (pHpPct <= 30) { mood = "lowHp"; tagText = "위험"; }
+    else if (p.classId === "gunner" && p.isFocused) { mood = "focused"; tagText = "집중"; }
+    else if (p.hasteTimer > 0 || p.vanguardTimer > 0) { mood = "haste"; tagText = "기세"; }
+
+    BES.Sprites.drawPortrait(portraitCanvas, p.classId, mood, time);
+    portraitFrame.className = "portrait-frame" +
+      (mood === "fever" ? " fever" : "") +
+      (mood === "focused" ? " focused" : "") +
+      (mood === "lowHp" ? " low-hp" : "") +
+      (mood === "poisoned" ? " poisoned" : "") +
+      (mood === "invincible" ? " invincible" : "");
+    if (tagText) { portraitStateTag.textContent = tagText; portraitStateTag.classList.remove("hidden"); }
+    else portraitStateTag.classList.add("hidden");
+
+    // v1.2.4 캐릭터·커서 근접 시 상·하단 HUD 자동 반투명 처리 (시야 가림 원천 차단)
+    const dashReadyPct = p.dashCd > 0
+      ? Math.max(0, Math.min(100, (1 - p.dashCd / Math.max(0.1, p.dashMaxCd || 1.5)) * 100))
+      : 100;
+    if (state.mode === "playing" && state.scene === "indoor") {
+      const pScr = BES.Camera.worldToScreen(p.x, p.y);
+      const inp = BES.Input.getState();
+      const useM = !!(inp && inp.usingMouse && !inp.touchMode);
+      const fadeBot = (pScr.y > 575) || (useM && inp.mouseScreenY > 635);
+      const fadeTop = (pScr.y < 130) || (useM && inp.mouseScreenY < 90);
+      hudBottom.classList.toggle("hud-faded", fadeBot);
+      hudTop.classList.toggle("hud-faded", fadeTop);
+    } else {
+      hudBottom.classList.remove("hud-faded");
+      hudTop.classList.remove("hud-faded");
+    }
+
+    // 하단 6칸 스킬 & 소모품 바
+    const dashEl = document.getElementById("slot-dash-state");
+    dashEl.textContent = p.dashCd > 0 ? p.dashCd.toFixed(1) + "초" : "준비됨";
+    dashEl.classList.toggle("ready", p.dashCd <= 0);
+    document.getElementById("slot-dash").classList.toggle("ready-glow", p.dashCd <= 0);
+    const slotDashBar = document.getElementById("slot-dash-bar");
+    if (slotDashBar) slotDashBar.style.width = dashReadyPct.toFixed(1) + "%";
+
+    document.getElementById("slot-talisman-state").textContent = "보유 " + p.talismans + "장";
+
+    // 신규 전술기 [F]
+    const fName = p.classId === "warrior" ? "[F] 칼등 쳐내기" : (p.classId === "monk" ? "[F] 사자후" : "[F] 짚인형");
+    document.getElementById("slot-f-name").textContent = fName;
+    const fState = document.getElementById("slot-f-state");
+    fState.textContent = p.tacticalCd > 0 ? p.tacticalCd.toFixed(1) + "초" : "준비됨";
+    fState.classList.toggle("ready", p.tacticalCd <= 0);
+    document.getElementById("slot-f").classList.toggle("ready-glow", p.tacticalCd <= 0);
+
+    // 비기 [Q]
+    const qName = p.classId === "warrior" ? "[Q] 대성불진" : (p.classId === "monk" ? "[Q] 파티 회복" : "[Q] 영혼 도발");
+    document.getElementById("slot-q-name").textContent = qName;
+    const qState = document.getElementById("slot-q-state");
+    if (p.soulStones >= 1) {
+      const cost = Math.max(1, Math.floor(p.soulStones / 2));
+      if (p.classId === "monk") {
+        const hpct = Math.min(65, Math.round((0.12 + cost * 0.08 + (BES.Systems.hasPassive(state.passives, "mercy_aura") ? 0.15 : 0)) * 100));
+        qState.textContent = "-" + cost + "석 · 전체 +" + hpct + "%";
+      } else {
+        qState.textContent = "-" + cost + "석 · 반경 " + BES.Entities.getSkillQRadius(p.soulStones);
+      }
+      document.getElementById("slot-q").classList.add("ready-glow");
+    } else {
+      qState.textContent = "영혼석 부족";
+      document.getElementById("slot-q").classList.remove("ready-glow");
+    }
+
+    // 소모품 [C]
+    const cSlot = document.getElementById("slot-c");
+    const cName = document.getElementById("slot-c-name");
+    const cState = document.getElementById("slot-c-state");
+    if (p.consumable && C.CONSUMABLES[p.consumable]) {
+      const cd = C.CONSUMABLES[p.consumable];
+      cName.textContent = "[C] " + cd.name;
+      cState.textContent = "사용 가능";
+      cState.classList.add("ready");
+      cSlot.classList.add("ready-glow");
+    } else {
+      cName.textContent = "[C] 소모품";
+      cState.textContent = "비어 있음";
+      cState.classList.remove("ready");
+      cSlot.classList.remove("ready-glow");
+    }
+
+    // 직업 특성 / 장전 슬롯
+    const exSlot = document.getElementById("slot-extra");
+    const exName = document.getElementById("slot-extra-name");
+    const exState = document.getElementById("slot-extra-state");
+    if (p.classId === "gunner") {
+      exName.textContent = p.silverBullets > 0 ? ("★ 퇴마 은탄 " + p.silverBullets + "발") : "[R] 수동 장전";
+      if (p.reloading) { exState.textContent = "장전 중..."; exSlot.classList.remove("warn-glow"); }
+      else if (p.ammo <= 0 && p.galeTimer <= 0) { exState.textContent = "탄약 없음! [R]"; exSlot.classList.add("warn-glow"); }
+      else { exState.textContent = p.ammo + " / " + effMag + (p.galeTimer > 0 ? " ∞" : "") + (p.isFocused ? " · 집중" : ""); exSlot.classList.remove("warn-glow"); exSlot.classList.toggle("ready-glow", !!p.isFocused); }
+    } else if (p.classId === "monk") {
+      exName.textContent = "[특성] 파계 성불";
+      exSlot.classList.toggle("ready-glow", !!p.monkKarmaReady);
+      exSlot.classList.remove("warn-glow");
+      exState.textContent = p.monkKarmaReady ? "★ 법력 강타!" : ("인질 성불 " + (p.monkKarmaCount || 0) + " / 4타");
+    } else {
+      exName.textContent = "[특성] 검심(劍心)";
+      exSlot.classList.toggle("ready-glow", p.swordSoulReady);
+      exSlot.classList.remove("warn-glow");
+      exState.textContent = p.swordSoulReady ? "★ 확정 치명타!" : ("핵심 " + p.swordSoulCount + " / 5타");
+    }
+
+    const vTal = document.getElementById("vbtn-tal");
+    if (vTal) vTal.innerHTML = "부적<br><small>" + p.talismans + "장</small>";
+    const vDash = document.getElementById("vbtn-dash");
+    if (vDash) {
+      vDash.innerHTML = "회피<br><small>" + (p.dashCd > 0 ? (p.dashCd.toFixed(1) + "초") : "준비") + "</small>";
+      vDash.classList.toggle("on-cd", p.dashCd > 0);
+    }
+    const vReloadBtn = document.getElementById("vbtn-reload");
+    if (vReloadBtn && p.classId === "gunner") {
+      vReloadBtn.innerHTML = (p.reloading ? "장전중" : "장전") + "<br><small>" + p.ammo + "/" + effMag + "</small>";
+    }
+    const vItem = document.getElementById("vbtn-item");
+    if (vItem) {
+      if (p.consumable && C.CONSUMABLES[p.consumable]) {
+        vItem.innerHTML = C.CONSUMABLES[p.consumable].icon + "<br><small>" + C.CONSUMABLES[p.consumable].name.slice(0, 3) + "</small>";
+      } else {
+        vItem.innerHTML = "소모<br><small>없음</small>";
+      }
+    }
+  }
+
+  function updatePartyPreview() {
+    const el = document.getElementById("party-preview-text");
+    if (!el) return;
+    const spec1 = C.getStageSpec(1, selectedPartySize, "shroud", 1);
+    const ar = spec1.arenaSpec;
+    const hp1 = spec1.coreHpBase * selectedPartySize;
+    el.textContent =
+      ar.houseLabel + " (" + ar.worldW + "×" + ar.worldH + " · 기둥 " + (ar.pillarPairs * 2) + "개) · 1채 체력 " +
+      hp1.toLocaleString() + " · 인질 " + spec1.totalPool + "명(동시 " + spec1.maxConcurrent + ")";
+    if (state.mode === "title") state.outdoor = BES.MapBuilder.createOutdoorMap(1, selectedPartySize);
+  }
+
+  // ---------------------------------------------------------
+  // v1.0 최초 오프닝 & 퇴마 지침서 (3장 두루마리)
+  // ---------------------------------------------------------
+  const OPENING_SEEN_KEY = "seongbul_v1_0_opening_seen";
+  let openingSlideIdx = 0;
+  let openingActive = false;
+
+  function renderOpeningSlide() {
+    const slides = screenOpening.querySelectorAll(".opening-slide");
+    const dots = document.querySelectorAll("#opening-dots .op-dot");
+    slides.forEach(function (el, idx) { el.classList.toggle("active", idx === openingSlideIdx); });
+    dots.forEach(function (el, idx) { el.classList.toggle("active", idx === openingSlideIdx); });
+    document.getElementById("opening-step-label").textContent = "제 " + (openingSlideIdx + 1) + " 장 / " + slides.length;
+    document.getElementById("btn-opening-prev").disabled = (openingSlideIdx <= 0);
+    document.getElementById("btn-opening-next").textContent =
+      (openingSlideIdx >= slides.length - 1) ? "퇴마 출정 준비로 →" : "다음 장으로 →";
+  }
+
+  function showOpening(startIdx) {
+    openingSlideIdx = startIdx || 0;
+    openingActive = true;
+    renderOpeningSlide();
+    screenOpening.classList.remove("hidden");
+  }
+
+  function closeOpening() {
+    openingActive = false;
+    screenOpening.classList.add("hidden");
+    try { localStorage.setItem(OPENING_SEEN_KEY, "1"); } catch (_) {}
+  }
+
+  function stepOpening(delta) {
+    const total = 3;
+    const next = openingSlideIdx + delta;
+    if (next < 0) return;
+    if (next >= total) {
+      BES.Audio.uiClick();
+      closeOpening();
+      return;
+    }
+    BES.Audio.uiClick();
+    openingSlideIdx = next;
+    renderOpeningSlide();
+  }
+
+  function renderBuildSummary() {
+    const el = document.getElementById("go-build-summary");
+    if (!el) return;
+    const relNames = [];
+    for (let i = 0; i < C.RELICS.length; i++) {
+      const r = C.RELICS[i];
+      if (state.relics[r.id] > 0) relNames.push(r.name + (state.relics[r.id] > 1 ? " " + state.relics[r.id] + "단" : ""));
+    }
+    const pasNames = state.passives.map(function (id) {
+      const f = C.PASSIVES.find(function (x) { return x.id === id; });
+      return f ? f.name : id;
+    });
+    const upSum = (state.upgrades.atk || 0) + (state.upgrades.def || 0) + (state.upgrades.hp || 0) + (state.upgrades.spd || 0) + (state.upgrades.tech || 0);
+    const rt = state.runTitles || { primary: "밤숲의 퇴마사", all: [] };
+    const badges = (rt.all.length ? rt.all : [rt.primary]).map(function (t) {
+      return '<span class="title-card">🏅 ' + t + '</span>';
+    }).join("");
+    const eqCls = C.EQUIPMENT && C.EQUIPMENT[state.classId];
+    const eqListTxt = [];
+    if (eqCls && state.equip) {
+      if (state.equip.weaponOwned) eqListTxt.push(eqCls.weapon.name + " +" + Math.max(0, state.equip.weaponLevel));
+      if (state.equip.shieldLevel >= 0) eqListTxt.push(eqCls.shield.name + " +" + state.equip.shieldLevel);
+    }
+    el.innerHTML =
+      "<strong>이번 판 빌드 요약 (" + (state.classId === "gunner" ? "포수" : (state.classId === "monk" ? "파계승" : "무사")) + ")</strong> · 보스 처치 <strong class='crimson-text'>" + (state.stats.bossKills || 0) + "회</strong><br>" +
+      "최고 장비: <span class='cyan-text'>" + (eqListTxt.length ? eqListTxt.join(", ") : "기본 장비") + "</span> · " +
+      "영혼상점 강화: <strong>" + upSum + "회</strong><br>" +
+      "유물: <span class='gold-text'>" + (relNames.length ? relNames.join(", ") : "없음") + "</span> · " +
+      "패시브: <span class='jade-text'>" + (pasNames.length ? pasNames.join(", ") : "없음") + "</span>" +
+      (function () {
+        const syns = BES.Systems.getActiveSynergies(state.relics, state.passives);
+        return syns.length ? ("<br>시너지 공명: <strong class='gold-text'>" + syns.map(function (s) { return "✦ " + s.name; }).join(", ") + "</strong>") : "";
+      })() +
+      '<div class="go-titles-line"><span class="muted">획득 칭호:</span>' + badges + '</div>';
+  }
+
+  function renderClassRecordsInto(containerId) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const rec = BES.Systems.loadRecords();
+    const w = rec.byClass.warrior;
+    const g = rec.byClass.gunner;
+    el.innerHTML =
+      '<div class="class-rec-card"><strong class="gold-text">⚔ 무사 최고</strong><span>' + w.bestCleared + '채 · ' + w.bestScore.toLocaleString() + '점</span></div>' +
+      '<div class="class-rec-card"><strong class="cyan-text">🔫 포수 최고</strong><span>' + g.bestCleared + '채 · ' + g.bestScore.toLocaleString() + '점</span></div>';
+  }
+
+  function openHofModal() {
+    BES.Audio.uiClick();
+    renderClassRecordsInto("hof-class-records");
+    const list = document.getElementById("hof-list");
+    const hof = BES.Systems.loadHof();
+    list.innerHTML = "";
+    if (hof.length === 0) {
+      list.innerHTML = '<div class="hof-row"><span class="hof-rank">-</span><span class="hof-name muted">아직 등록된 기록이 없습니다.</span><span></span><span></span><span></span></div>';
+    } else {
+      hof.forEach(function (it, i) {
+        const row = document.createElement("div");
+        row.className = "hof-row" + (i === 0 ? " rank-1" : "");
+        row.innerHTML =
+          '<span class="hof-rank">' + (i + 1) + '위</span>' +
+          '<span class="hof-name">' + it.name + (it.title ? ('<span class="title-card">' + it.title + '</span>') : '') + '</span>' +
+          '<span class="' + (it.classId === "gunner" ? "cyan-text" : (it.classId === "monk" ? "amber-text" : "gold-text")) + '">' + (it.classId === "gunner" ? "포수" : (it.classId === "monk" ? "파계승" : "무사")) + '</span>' +
+          '<span class="jade-text">' + it.cleared + '채 정화</span>' +
+          '<span class="hof-score">' + Number(it.score).toLocaleString() + '</span>';
+        list.appendChild(row);
+      });
+    }
+    document.getElementById("modal-hof").classList.remove("hidden");
+  }
+
+  function syncSettingsUI() {
+    const s = state.settings;
+    const bBgm = document.getElementById("btn-set-bgm");
+    const bSfx = document.getElementById("btn-set-sfx");
+    const bSmart = document.getElementById("btn-set-smartaim");
+    const bVpad = document.getElementById("btn-set-vpad");
+    const bHudMini = document.getElementById("btn-set-hudmini");
+    if (bHudMini) {
+      bHudMini.textContent = s.hudMini ? "초미니" : "표준 독";
+      bHudMini.classList.toggle("active-toggle", !!s.hudMini);
+    }
+    stageEl.classList.toggle("hud-mini", !!s.hudMini);
+    const topBgm = document.getElementById("btn-bgm");
+    const topSfx = document.getElementById("btn-sound");
+    if (bBgm) { bBgm.textContent = s.bgmEnabled ? "켜짐" : "꺼짐"; bBgm.classList.toggle("active-toggle", s.bgmEnabled); }
+    if (bSfx) { bSfx.textContent = !s.muted ? "켜짐" : "꺼짐"; bSfx.classList.toggle("active-toggle", !s.muted); }
+    if (bSmart) { bSmart.textContent = s.smartAim ? "켜짐" : "꺼짐"; bSmart.classList.toggle("active-toggle", s.smartAim); }
+    const tm = BES.Input.getState().touchMode;
+    if (bVpad) { bVpad.textContent = tm ? "켜짐" : "꺼짐"; bVpad.classList.toggle("active-toggle", tm); }
+    if (topBgm) topBgm.textContent = s.bgmEnabled ? "🎵" : "🔇";
+    if (topSfx) topSfx.textContent = s.muted ? "🔇" : "🔊";
+  }
+
+  function openSettingsModal() {
+    BES.Audio.uiClick();
+    syncSettingsUI();
+    document.getElementById("modal-settings").classList.remove("hidden");
+  }
+
+  const KEY_LABELS = {
+    reload: "장전", dash: "회피", talisman: "부적", tacticalF: "전술기",
+    skillQ: "비기", consumable: "소모품", moveUp: "이동↑", moveDown: "이동↓",
+    moveLeft: "이동←", moveRight: "이동→"
+  };
+  function formatKeyCode(code) {
+    if (!code) return "-";
+    if (code.indexOf("Key") === 0) return code.slice(3);
+    if (code === "ShiftLeft" || code === "ShiftRight") return "Shift";
+    if (code === "Space") return "Space";
+    if (code === "ArrowUp") return "↑";
+    if (code === "ArrowDown") return "↓";
+    if (code === "ArrowLeft") return "←";
+    if (code === "ArrowRight") return "→";
+    return code;
+  }
+  function renderKeymapGrid() {
+    const grid = document.getElementById("keymap-grid");
+    if (!grid) return;
+    const binds = state.settings.keybindings || {};
+    grid.innerHTML = "";
+    Object.keys(KEY_LABELS).forEach(function (act) {
+      const row = document.createElement("div");
+      row.className = "keymap-item";
+      const btn = document.createElement("button");
+      btn.className = "keymap-bind-btn" + (listeningAction === act ? " listening" : "");
+      btn.textContent = listeningAction === act ? "키 누르세요..." : formatKeyCode(binds[act]);
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        listeningAction = act;
+        renderKeymapGrid();
+      });
+      row.innerHTML = "<span>" + KEY_LABELS[act] + "</span>";
+      row.appendChild(btn);
+      grid.appendChild(row);
+    });
+    document.querySelectorAll(".preset-btn").forEach(function (pb) {
+      pb.classList.toggle("active", pb.getAttribute("data-preset") === (state.settings.keyPreset || "arcade"));
+    });
+  }
+  function applyLoadedSettings() {
+    const s = state.settings;
+    window.__BES_BINDS = s.keybindings || {};
+    if (BES.Audio.isMuted() !== s.muted) BES.Audio.toggleMute();
+    BES.Audio.setBgmEnabled(s.bgmEnabled);
+    selectedClass = s.defaultClass || "warrior";
+    selectedPartySize = s.defaultParty || 1;
+    Object.assign(selectedBeasts, s.defaultBeasts || {});
+    document.querySelectorAll(".select-card").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-class") === selectedClass); });
+    document.querySelectorAll(".party-btn").forEach(function (b) { b.classList.toggle("active", parseInt(b.getAttribute("data-party"), 10) === selectedPartySize); });
+    document.querySelectorAll(".beast-toggle").forEach(function (b) { b.classList.toggle("active", !!selectedBeasts[b.getAttribute("data-beast")]); });
+    updatePartyPreview();
+    syncSettingsUI();
+    renderKeymapGrid();
+  }
+
+  function bindUI() {
+    document.querySelectorAll(".select-card").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        document.querySelectorAll(".select-card").forEach(function (b) { b.classList.remove("active"); });
+        btn.classList.add("active");
+        selectedClass = btn.getAttribute("data-class");
+      });
+    });
+
+    document.querySelectorAll(".party-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        document.querySelectorAll(".party-btn").forEach(function (b) { b.classList.remove("active"); });
+        btn.classList.add("active");
+        selectedPartySize = parseInt(btn.getAttribute("data-party"), 10) || 1;
+        updatePartyPreview();
+      });
+    });
+    updatePartyPreview();
+
+    document.querySelectorAll(".beast-toggle").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        const id = btn.getAttribute("data-beast");
+        selectedBeasts[id] = !selectedBeasts[id];
+        btn.classList.toggle("active", selectedBeasts[id]);
+      });
+    });
+
+    document.querySelectorAll(".mut-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        document.querySelectorAll(".mut-btn").forEach(function (b) { b.classList.remove("active"); });
+        btn.classList.add("active");
+        selectedMutator = btn.getAttribute("data-mut") || "none";
+      });
+    });
+    document.querySelectorAll(".preset-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        const pid = btn.getAttribute("data-preset");
+        const pr = BES.Systems.KEY_PRESETS[pid];
+        if (!pr) return;
+        state.settings.keyPreset = pid;
+        state.settings.keybindings = Object.assign({}, pr.binds);
+        window.__BES_BINDS = state.settings.keybindings;
+        BES.Systems.saveSettings(state.settings);
+        renderKeymapGrid();
+        showToast("키 프리셋 [" + pr.label + "] 적용됨");
+      });
+    });
+    window.addEventListener("keydown", function (e) {
+      if (!listeningAction) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code !== "Escape") {
+        state.settings.keybindings = state.settings.keybindings || {};
+        state.settings.keybindings[listeningAction] = e.code;
+        window.__BES_BINDS = state.settings.keybindings;
+        BES.Systems.saveSettings(state.settings);
+      }
+      listeningAction = null;
+      renderKeymapGrid();
+    }, true);
+    document.getElementById("btn-start-game").addEventListener("click", startNewRun);
+    document.getElementById("btn-open-guide").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      showOpening(0);
+    });
+    document.getElementById("btn-opening-skip").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      closeOpening();
+    });
+    document.getElementById("btn-opening-prev").addEventListener("click", function () { stepOpening(-1); });
+    document.getElementById("btn-opening-next").addEventListener("click", function () { stepOpening(1); });
+    document.querySelectorAll("#opening-dots .op-dot").forEach(function (dot) {
+      dot.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        openingSlideIdx = parseInt(dot.getAttribute("data-dot"), 10) || 0;
+        renderOpeningSlide();
+      });
+    });
+    document.getElementById("btn-title-fullscreen").addEventListener("click", function () { toggleFullscreen(true); });
+
+    const btnSound = document.getElementById("btn-sound");
+    function syncSoundLabel() { btnSound.textContent = BES.Audio.isMuted() ? "🔇" : "🔊"; }
+    btnSound.addEventListener("click", function () { BES.Audio.toggleMute(); syncSoundLabel(); });
+
+    const btnVpad = document.getElementById("btn-vpad-toggle");
+    btnVpad.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      BES.Input.setTouchMode(!BES.Input.getState().touchMode, stageEl, touchLayer, btnVpad);
+    });
+
+    document.getElementById("btn-fullscreen").addEventListener("click", function () { toggleFullscreen(true); });
+    document.getElementById("btn-menu").addEventListener("click", togglePause);
+    document.getElementById("btn-home").addEventListener("click", returnToTitle);
+
+    const wsPillEl = document.getElementById("weapon-swap-pill");
+    if (wsPillEl) wsPillEl.addEventListener("click", function () {
+      if (state.mode === "playing" && state.scene === "indoor") BES.Entities.swapWeapon(state);
+    });
+    document.getElementById("btn-shop-respawn").addEventListener("click", respawnFromShop);
+    document.getElementById("btn-shop-home").addEventListener("click", returnToTitle);
+
+    document.getElementById("btn-briefing-next").addEventListener("click", advanceNextStage);
+    document.getElementById("btn-briefing-home").addEventListener("click", returnToTitle);
+    const btnReroll = document.getElementById("btn-reward-reroll");
+    if (btnReroll) btnReroll.addEventListener("click", rerollRewards);
+
+    document.getElementById("btn-resume").addEventListener("click", togglePause);
+    document.getElementById("btn-pause-vpad").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      BES.Input.setTouchMode(!BES.Input.getState().touchMode, stageEl, touchLayer, btnVpad);
+    });
+    document.getElementById("btn-pause-sound").addEventListener("click", function () { BES.Audio.toggleMute(); syncSoundLabel(); });
+    document.getElementById("btn-pause-restart").addEventListener("click", startNewRun);
+    document.getElementById("btn-pause-home").addEventListener("click", returnToTitle);
+
+    const btnPauseLog = document.getElementById("btn-pause-log");
+    if (btnPauseLog && BES.ErrorLogger) {
+      btnPauseLog.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        BES.ErrorLogger.downloadLog();
+        showToast("오류·상태 기록 파일(.txt)을 저장했습니다.");
+      });
+    }
+    const btnErrLog = document.getElementById("btn-error-log");
+    if (btnErrLog && BES.ErrorLogger) {
+      btnErrLog.addEventListener("click", function () { BES.Audio.uiClick(); BES.ErrorLogger.downloadLog(); });
+    }
+
+    document.getElementById("btn-go-retry").addEventListener("click", startNewRun);
+    document.getElementById("btn-go-home").addEventListener("click", returnToTitle);
+    document.getElementById("btn-go-hof").addEventListener("click", openHofModal);
+    document.querySelectorAll(".diff-select-grid .diff-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (btn.classList.contains("locked")) {
+          BES.Audio.dryFire();
+          showToast("🔒 보통 난이도에서 3채 이상 정화하면 어려움 난이도가 해금됩니다!");
+          return;
+        }
+        BES.Audio.uiClick();
+        selectedDiff = btn.getAttribute("data-diff") || "normal";
+        syncDifficultyUI();
+      });
+    });
+    document.getElementById("btn-open-codex").addEventListener("click", openCodexModal);
+    document.getElementById("btn-codex-close").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      document.getElementById("modal-codex").classList.add("hidden");
+    });
+    document.querySelectorAll(".codex-tab").forEach(function (tb) {
+      tb.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        renderCodex(tb.getAttribute("data-tab"));
+      });
+    });
+    document.getElementById("btn-open-hof").addEventListener("click", openHofModal);
+    document.getElementById("btn-hof-close").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      document.getElementById("modal-hof").classList.add("hidden");
+    });
+
+    document.getElementById("btn-save-hof").addEventListener("click", function () {
+      if (state.hofRegistered) return;
+      const inp = document.getElementById("arcade-name-input");
+      const name = (inp ? inp.value : "").trim() || "무명 퇴마사";
+      BES.Systems.addHofEntry({
+        name: name, classId: state.classId,
+        score: state.stats.totalScore, cleared: state.clearedStages, reach: state.highestReach,
+        title: (state.runTitles && state.runTitles.primary) ? state.runTitles.primary : ""
+      });
+      state.settings.lastPlayerName = name;
+      BES.Systems.saveSettings(state.settings);
+      state.hofRegistered = true;
+      document.getElementById("go-arcade-entry").classList.add("hidden");
+      showToast("🏆 명예의 전당에 [" + name + "] 기록이 등록되었습니다!");
+      openHofModal();
+    });
+
+    document.getElementById("btn-open-settings").addEventListener("click", openSettingsModal);
+    document.getElementById("btn-pause-settings").addEventListener("click", openSettingsModal);
+    document.getElementById("btn-settings-close").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      document.getElementById("modal-settings").classList.add("hidden");
+    });
+
+    const toggleBgmAct = function () {
+      state.settings.bgmEnabled = BES.Audio.toggleBgm();
+      BES.Systems.saveSettings(state.settings);
+      syncSettingsUI();
+    };
+    document.getElementById("btn-bgm").addEventListener("click", toggleBgmAct);
+    document.getElementById("btn-pause-bgm").addEventListener("click", toggleBgmAct);
+    document.getElementById("btn-set-bgm").addEventListener("click", toggleBgmAct);
+    document.getElementById("btn-set-sfx").addEventListener("click", function () {
+      state.settings.muted = BES.Audio.toggleMute();
+      BES.Systems.saveSettings(state.settings);
+      syncSettingsUI();
+    });
+    document.getElementById("btn-set-smartaim").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      state.settings.smartAim = !state.settings.smartAim;
+      BES.Systems.saveSettings(state.settings);
+      syncSettingsUI();
+    });
+    document.getElementById("btn-set-vpad").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      BES.Input.setTouchMode(!BES.Input.getState().touchMode, stageEl, touchLayer, btnVpad);
+      syncSettingsUI();
+    });
+    document.getElementById("btn-set-hudmini").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      state.settings.hudMini = !state.settings.hudMini;
+      BES.Systems.saveSettings(state.settings);
+      syncSettingsUI();
+    });
+
+    document.getElementById("btn-export-backup").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      state.settings.defaultClass = selectedClass;
+      state.settings.defaultParty = selectedPartySize;
+      state.settings.defaultBeasts = Object.assign({}, selectedBeasts);
+      BES.Systems.saveSettings(state.settings);
+      const blob = new Blob([BES.Systems.exportBackupJson()], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "seongbul_backup_" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 200);
+      showToast("💾 기록 및 인터페이스 설정 백업(.json)을 저장했습니다.");
+    });
+
+    const fileInp = document.getElementById("input-import-json");
+    document.getElementById("btn-import-backup").addEventListener("click", function () {
+      BES.Audio.uiClick();
+      if (fileInp) fileInp.click();
+    });
+    if (fileInp) {
+      fileInp.addEventListener("change", function (ev) {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function () {
+          try {
+            const res = BES.Systems.importBackupJson(String(reader.result || ""));
+            state.settings = res.settings;
+            applyLoadedSettings();
+            renderBestRecordsOnTitle();
+            showToast("📂 백업 데이터(기록·랭킹·설정)를 성공적으로 복원했습니다!");
+          } catch (err) {
+            showToast("⚠ 복원 실패: " + (err && err.message ? err.message : "잘못된 파일"));
+          }
+          fileInp.value = "";
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    document.getElementById("btn-guard-fs").addEventListener("click", function () {
+      guardDismissed = true; portraitGuard.classList.add("hidden"); toggleFullscreen(true);
+    });
+    document.getElementById("btn-guard-dismiss").addEventListener("click", function () {
+      guardDismissed = true; portraitGuard.classList.add("hidden");
+    });
+
+    BES.Input.init({
+      stageEl: stageEl,
+      canvasEl: canvasEl,
+      touchLayer: touchLayer,
+      toggleBtn: btnVpad,
+      onGamepadPause: function () {
+        if (state.mode === "playing" || state.mode === "paused") togglePause();
+      },
+      onGamepadConfirm: function () {
+        if (state.mode === "shop") respawnFromShop();
+        else if (state.mode === "briefing") advanceNextStage();
+      },
+      onGamepadStatus: function (isConn, name) {
+        showToast(isConn ? ("🎮 게임패드 연결됨 — 트윈스틱 조작 활성!") : "🎮 게임패드 연결 해제됨");
+        syncSettingsUI();
+      },
+      onKeySpecial: function (e) {
+        if (document.activeElement && document.activeElement.tagName === "INPUT") {
+          if (e.code === "Enter") {
+            const aid = document.activeElement.id;
+            if (aid === "lobby-room-code") {
+              const jb = document.getElementById("btn-p2p-join");
+              if (jb) jb.click();
+            } else if (aid === "lobby-ws-url") {
+              const cb = document.getElementById("btn-lobby-connect");
+              if (cb) cb.click();
+            } else if (aid === "arcade-name-input") {
+              const sb = document.getElementById("btn-save-hof");
+              if (sb) sb.click();
+            }
+          }
+          return true;
+        }
+        if (openingActive) {
+          if (e.code === "Escape") { BES.Audio.uiClick(); closeOpening(); return true; }
+          if (e.code === "ArrowRight" || e.code === "Enter" || e.code === "Space") { stepOpening(1); return true; }
+          if (e.code === "ArrowLeft") { stepOpening(-1); return true; }
+          return true;
+        }
+        if (e.code === "Escape") {
+          if (state.mode === "playing" || state.mode === "paused") { togglePause(); return true; }
+        }
+        if (state.mode === "shop") {
+          if (e.code === "Enter" || (e.code === "Space" && state.player && state.player.soulStones <= 0)) { respawnFromShop(); return true; }
+          if (e.key >= "1" && e.key <= "5") {
+            const idx = parseInt(e.key, 10) - 1;
+            if (C.SHOP_ITEMS[idx]) buyShopItem(C.SHOP_ITEMS[idx].id);
+            return true;
+          }
+          if (e.key === "6") { buyShopEquip("weapon"); return true; }
+          if (e.key === "7") { buyShopEquip("shield"); return true; }
+        }
+        if (state.mode === "briefing") {
+          if (e.key >= "1" && e.key <= "3") {
+            const idx = parseInt(e.key, 10) - 1;
+            if (state.rewardChoices[idx]) {
+              BES.Audio.uiClick();
+              state.rewardPickedIdx = idx;
+              renderRewardChoices();
+            }
+            return true;
+          }
+          if (e.code === "KeyR") { rerollRewards(); return true; }
+          if (e.code === "Enter") { advanceNextStage(); return true; }
+        }
+        return false;
+      }
+    });
+  }
+
+
+  // ---------------------------------------------------------
+  // v2.7.0 통합 멀티플레이어 컨트롤러 (인터넷 P2P 폰·PC 방장 + 같은 Wi-Fi LAN)
+  // ---------------------------------------------------------
+  let lobbyClass = "warrior";
+  let lobbyReady = false;
+  let lobbyTab = "p2p"; // p2p | lan
+  let currentShareText = "";
+  const modalLobby = document.getElementById("modal-lobby");
+
+  function setLobbyTab(mode) {
+    lobbyTab = (mode === "lan") ? "lan" : "p2p";
+    const tP2p = document.getElementById("tab-lobby-p2p");
+    const tLan = document.getElementById("tab-lobby-lan");
+    const pP2p = document.getElementById("lobby-p2p-panel");
+    const pLan = document.getElementById("lobby-lan-panel");
+    const lanTip = document.getElementById("lobby-lan-tip");
+    const modeHint = document.getElementById("lobby-mode-hint");
+    const subEl = document.getElementById("lobby-subtitle");
+
+    if (tP2p) tP2p.classList.toggle("active", lobbyTab === "p2p");
+    if (tLan) tLan.classList.toggle("active", lobbyTab === "lan");
+    if (pP2p) pP2p.classList.toggle("hidden", lobbyTab !== "p2p");
+    if (pLan) pLan.classList.toggle("hidden", lobbyTab !== "lan");
+    if (lanTip) lanTip.classList.toggle("hidden", lobbyTab !== "lan");
+    if (modeHint) {
+      modeHint.textContent = lobbyTab === "p2p"
+        ? "폰·PC 누구나 방장 가능 · LTE/5G 원격 합류 지원"
+        : "방장 PC의 EXE/멀티실행.bat 서버와 같은 Wi-Fi에서 고속 연결";
+    }
+    if (subEl) {
+      subEl.innerHTML = lobbyTab === "p2p"
+        ? "스마트폰·PC 어디서든 방을 만들고 <strong>4자리 방 코드</strong>로 함께 출정하세요."
+        : "방장 PC에서 <strong>성불시켜드립니다.exe</strong> 실행 후 같은 Wi-Fi 기기로 접속하세요.";
+    }
+  }
+
+  function openLobbyModal(autoConnect, preferredTab, autoRoomCode) {
+    if (modalLobby) modalLobby.classList.remove("hidden");
+    const urlInp = document.getElementById("lobby-ws-url");
+    if (urlInp && !urlInp.value) urlInp.value = BES.Net.getDefaultWsUrl();
+    setLobbyTab(preferredTab || "p2p");
+
+    if (autoRoomCode) {
+      const rcInp = document.getElementById("lobby-room-code");
+      if (rcInp) rcInp.value = autoRoomCode;
+      BES.Net.joinP2PRoom(autoRoomCode);
+      return;
+    }
+    if (autoConnect && lobbyTab === "lan") {
+      BES.Net.connect(urlInp ? urlInp.value : "");
+    }
+  }
+
+  function buildP2PShareInfo(code) {
+    const isWeb = (window.location.protocol === "https:" || (window.location.protocol === "http:" && window.location.hostname !== "127.0.0.1" && window.location.hostname !== "localhost"));
+    if (isWeb) {
+      const link = window.location.origin + window.location.pathname + "?room=" + code;
+      return { display: "방 코드 [" + code + "] · " + link, copy: link };
+    }
+    return { display: "방 코드 [" + code + "] (팀원 기기에서 코드 입력으로 합류!)", copy: code };
+  }
+
+  function renderLobbyUI(lb) {
+    if (!lb) return;
+    const isP2P = (lb.mode === "p2p" || BES.Net.getTransport() === "p2p");
+    const pill = document.getElementById("lobby-status-pill");
+    if (pill) {
+      pill.textContent = (isP2P ? "P2P " : "LAN ") + (BES.Net.isHost() ? "방장 · " : "참가자 · ") + lb.players.length + " / " + lb.maxPlayers + "명";
+    }
+    const shareBanner = document.getElementById("lobby-share-banner");
+    const shareUrl = document.getElementById("lobby-share-url");
+    if (shareBanner && shareUrl) {
+      if (isP2P && lb.roomCode) {
+        const info = buildP2PShareInfo(lb.roomCode);
+        shareUrl.textContent = info.display;
+        currentShareText = info.copy;
+        shareBanner.classList.remove("hidden");
+      } else if (lb.lanIp) {
+        const lanLink = "http://" + lb.lanIp + ":" + lb.port + "/?multi=1";
+        shareUrl.textContent = lanLink;
+        currentShareText = lanLink;
+        shareBanner.classList.remove("hidden");
+      }
+    }
+    const connBtn = document.getElementById("btn-lobby-connect");
+    if (connBtn) connBtn.textContent = (BES.Net.isActive() && BES.Net.getTransport() === "ws") ? "정보 갱신" : "접속";
+    const list = document.getElementById("lobby-players-list");
+    if (list) {
+      list.innerHTML = "";
+      lb.players.forEach(function (pl) {
+        const isMe = (pl.id === BES.Net.getPid());
+        const clsColor = pl.classId === "gunner" ? "cyan-text" : (pl.classId === "monk" ? "amber-text" : "gold-text");
+        const clsLabel = pl.classId === "gunner" ? "🔫 포수" : (pl.classId === "monk" ? "📿 파계승" : "⚔ 무사");
+        const row = document.createElement("div");
+        row.className = "lobby-player-row" + (isMe ? " is-me" : "") + (pl.ready ? " is-ready" : "");
+        row.innerHTML =
+          '<span><strong>' + (pl.isHost ? "👑 " : "") + pl.name + (isMe ? " (나)" : "") + '</strong></span>' +
+          '<span class="' + clsColor + '">' + clsLabel + '</span>' +
+          '<span class="' + (pl.ready ? "jade-text" : "muted") + '">' + (pl.ready ? "준비 완료" : "대기 중") + '</span>';
+        list.appendChild(row);
+      });
+    }
+    const startBtn = document.getElementById("btn-lobby-start");
+    if (startBtn) {
+      startBtn.disabled = !BES.Net.isHost() || lb.players.length < 1;
+      startBtn.textContent = BES.Net.isHost()
+        ? ("방장 출정 개시 (" + lb.players.length + "인 협동)")
+        : "방장이 출정을 시작할 때까지 대기 중...";
+    }
+  }
+
+  function startMultiRun(lb) {
+    const plist = (lb && lb.players) ? lb.players : [];
+    state.isMulti = true;
+    state.multiWaitingShop = false;
+    state.diffId = (lb && lb.diffId) || "normal";
+    if (lb && lb.beasts) Object.assign(selectedBeasts, lb.beasts);
+    state.partySize = Math.max(1, Math.min(5, plist.length));
+    state.stageNum = 1;
+    state.highestReach = 1;
+    state.clearedStages = 0;
+    state.fastestStage1 = null;
+    state.lastConceptId = null;
+    state.timerActive = true;
+    state.timeLeft = C.TIME_LIMIT;
+    state.stageTimeLeft = getStageTimeLimit();
+    state.lastDrumSec = 11;
+    state.timeFreezeTimer = 0;
+    state.purifyAnim = 0;
+    state.bossLootTimer = 0;
+    state.combo = 0;
+    state.upgrades = { atk: 0, def: 0, hp: 0, spd: 0, tech: 0 };
+    state.equip = { weaponOwned: false, weaponLevel: -1, activeWeapon: "default", shieldLevel: -1 };
+    state.relics = {};
+    state.passives = [];
+    state.stageExorciseTotals = {};
+    state.unlockedStageBuffs = {};
+    state.hiddenBuffStacks = {};
+    state.stats = {
+      stageScore: 0, totalScore: 0, stageDmgDealt: 0, totalDmgDealt: 0,
+      stageDmgTaken: 0, totalDmgTaken: 0, stageExorcised: 0, totalExorcised: 0,
+      stageDeaths: 0, totalDeaths: 0, totalKarma: 0, totalCloseDodges: 0,
+      totalParries: 0, totalBackstabs: 0, totalLuckyExorcised: 0, totalBellsRung: 0, bossKills: 0
+    };
+
+    state.players = plist.map(function (info) {
+      const ups = { atk: 0, def: 0, hp: 0, spd: 0, tech: 0 };
+      const eq = { weaponOwned: false, weaponLevel: -1, activeWeapon: "default", shieldLevel: -1 };
+      const pl = BES.Entities.createPlayer(info.classId || "warrior", state.diffId, ups, null, state.hiddenBuffStacks, {}, [], eq);
+      pl.pid = info.id;
+      pl.nick = info.name || pl.name;
+      pl.dead = false;
+      pl.deaths = 0;
+      pl.upgrades = ups;
+      return pl;
+    });
+
+    const myPid = BES.Net.getPid();
+    state.player = state.players.find(function (x) { return x.pid === myPid; }) || state.players[0];
+    state.classId = state.player.classId;
+    state.upgrades = state.player.upgrades;
+    state.equip = state.player.equip;
+    state.relics = state.player.relics;
+    state.passives = state.player.passives;
+
+    if (modalLobby) modalLobby.classList.add("hidden");
+    screenTitle.classList.add("hidden");
+    modalShop.classList.add("hidden");
+    modalBriefing.classList.add("hidden");
+    modalPause.classList.add("hidden");
+    modalGameOver.classList.add("hidden");
+    hudTop.classList.remove("hidden");
+    hudBottom.classList.remove("hidden");
+
+    const vReload = document.getElementById("vbtn-reload");
+    if (vReload) {
+      if (state.classId === "gunner") vReload.classList.remove("hidden");
+      else vReload.classList.add("hidden");
+    }
+    const vTac = document.getElementById("vbtn-tac");
+    if (vTac) {
+      vTac.innerHTML = (state.classId === "warrior" ? "칼등" : (state.classId === "monk" ? "사자후" : "짚인형")) + "<br><small>F</small>";
+    }
+    const vQ = document.getElementById("vbtn-q");
+    if (vQ) {
+      vQ.innerHTML = (state.classId === "monk" ? "회복" : "비기") + "<br><small>Q</small>";
+    }
+
+    if (BES.Net.isHost()) {
+      enterMultiStageHost(1);
+    } else {
+      state.scene = "indoor";
+    }
+    state.mode = "playing";
+  }
+
+  function enterMultiStageHost(stageNum) {
+    state.stageNum = stageNum;
+    if (stageNum > state.highestReach) state.highestReach = stageNum;
+    // 파티 평균 단수 계산
+    let lvSum = 0;
+    for (let i = 0; i < state.players.length; i++) lvSum += (state.players[i].level || 1);
+    const avgLv = Math.max(1, Math.round(lvSum / Math.max(1, state.players.length)));
+
+    const conceptId = pickRandomConceptId();
+    const diffCfg = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
+    const stageSpec = C.getStageSpec(stageNum, state.partySize, conceptId, avgLv);
+    stageSpec.scoreMult = diffCfg.scoreMult || 1.0;
+
+    state.building = BES.MapBuilder.createIndoorBuilding(stageSpec, diffCfg);
+    BES.AI.buildGrid(state.building);
+    state.scene = "indoor";
+    state.purifyAnim = 0;
+    state.bossLootTimer = 0;
+    clearCombatArrays();
+
+    const sp = state.building.entrySpawnPos;
+    for (let i = 0; i < state.players.length; i++) {
+      const pl = state.players[i];
+      const offX = (i - (state.players.length - 1) / 2) * 38;
+      pl.x = sp.x + offX;
+      pl.y = sp.y;
+      pl.invulnTimer = 1.6;
+      pl.dashCd = 0; pl.dashTimer = 0; pl.attackCd = 0; pl.tacticalCd = 0;
+      pl.vanguardTimer = 3.0;
+    }
+
+    BES.Camera.reset(state.building.worldW, state.building.worldH, state.player.x, state.player.y);
+    BES.AI.updateFlowField(0, state.player.x, state.player.y, true);
+    state.timerActive = true;
+    state.stageTimeLeft = getStageTimeLimit();
+    state.lastDrumSec = 11;
+    state.stats.stageScore = 0; state.stats.stageDmgDealt = 0; state.stats.stageDmgTaken = 0; state.stats.stageExorcised = 0;
+    setupBeastsForIndoor(state.building);
+    for (let i = 0; i < stageSpec.initialSpawn; i++) {
+      BES.Entities.spawnHostage(state, i === 0 ? "melee1" : null);
+    }
+    BES.Audio.scrollReveal();
+    showConceptScroll(stageSpec);
+    if (state.building.bossGimmick) showBossCutin(state.building);
+    BES.Net.sendHostEvent("stage_enter", { stageNum: stageNum, conceptId: conceptId, avgLv: avgLv });
+  }
+
+  function advanceMultiNextStage() {
+    // 대기자(사망했던 플레이어)는 1단 · 체력 100% · 사망 성장 가속 적용 상태로 부활!
+    for (let i = 0; i < state.players.length; i++) {
+      const pl = state.players[i];
+      if (pl.dead) {
+        pl.dead = false;
+        pl.level = 1;
+        pl.exp = 0;
+        pl.expNext = 58;
+        BES.Entities.recalcPlayerStats(pl, pl.upgrades, state.hiddenBuffStacks, pl.relics, pl.passives);
+        pl.hp = pl.maxHp;
+        pl.talismans = Math.max(2, pl.talismans);
+      }
+    }
+    enterMultiStageHost(state.stageNum + 1);
+    state.mode = "playing";
+  }
+
+  function respawnMultiWipe() {
+    for (let i = 0; i < state.players.length; i++) {
+      const pl = state.players[i];
+      pl.dead = false;
+      pl.level = 1;
+      pl.exp = 0;
+      pl.expNext = 58;
+      BES.Entities.recalcPlayerStats(pl, pl.upgrades, state.hiddenBuffStacks, pl.relics, pl.passives);
+      pl.hp = pl.maxHp;
+      pl.talismans = Math.max(2, pl.talismans);
+    }
+    enterMultiStageHost(1);
+    state.mode = "playing";
+  }
+
+  function buildMultiSnapshot() {
+    const b = state.building;
+    const sealPillars = [];
+    if (b && b.pillars) {
+      for (let pi = 0; pi < b.pillars.length; pi++) {
+        const pl = b.pillars[pi];
+        if (pl.sealPillar || pl.hitFlash > 0) {
+          sealPillars.push({
+            idx: pi,
+            seal: !!pl.sealPillar,
+            hp: Math.ceil(pl.sealHp || 0),
+            maxHp: pl.sealMaxHp || 1,
+            broken: !!pl.sealBroken,
+            hitFlash: Math.round((pl.hitFlash || 0) * 100) / 100
+          });
+        }
+      }
+    }
+    return {
+      mode: state.mode,
+      scene: state.scene,
+      stageNum: state.stageNum,
+      timeLeft: Math.round(state.timeLeft * 10) / 10,
+      stageTimeLeft: Math.round(state.stageTimeLeft * 10) / 10,
+      timeFreezeTimer: Math.round(state.timeFreezeTimer * 10) / 10,
+      bossLootTimer: Math.round((state.bossLootTimer || 0) * 10) / 10,
+      purifyAnim: Math.round((state.purifyAnim || 0) * 100) / 100,
+      stats: { totalScore: state.stats.totalScore, stageScore: state.stats.stageScore },
+      b: b ? {
+        hp: Math.round(b.hp), maxHp: b.maxHp, stageNum: b.stageNum,
+        conceptId: b.concept.id,
+        coreCx: Math.round(b.core.cx), coreCy: Math.round(b.core.cy),
+        coreHitFlash: Math.round((b.core.hitFlash || 0) * 100) / 100,
+        eyeHitTimer: Math.round((b.core.eyeHitTimer || 0) * 100) / 100,
+        eyeWinceTimer: Math.round((b.core.eyeWinceTimer || 0) * 100) / 100,
+        corePhase: b.corePhase || 1,
+        isolated: !!b.isolated,
+        eyeState: b.eyeState,
+        eyeTimer: Math.round((b.eyeTimer || 0) * 10) / 10,
+        remainingPool: b.remainingPool, maxConcurrent: b.maxConcurrent,
+        slainKarmaCount: b.slainKarmaCount || 0,
+        coreTelegraph: Math.round((b.coreTelegraph || 0) * 100) / 100,
+        coreNextPos: b.coreNextPos ? { x: Math.round(b.coreNextPos.x), y: Math.round(b.coreNextPos.y) } : null,
+        bell: b.bell ? {
+          x: Math.round(b.bell.x), y: Math.round(b.bell.y), r: b.bell.r || 22,
+          rung: !!b.bell.rung,
+          ringAnim: Math.round((b.bell.ringAnim || 0) * 100) / 100,
+          resonanceTimer: Math.round((b.bell.resonanceTimer || 0) * 10) / 10,
+          resonanceUsed: !!b.bell.resonanceUsed
+        } : null,
+        incense: b.incense ? {
+          x: Math.round(b.incense.x), y: Math.round(b.incense.y), r: b.incense.r || 20,
+          used: !!b.incense.used,
+          anim: Math.round((b.incense.anim || 0) * 100) / 100
+        } : null,
+        chests: (b.chests || []).map(function (ch) {
+          return { x: Math.round(ch.x), y: Math.round(ch.y), r: ch.r || 18, opened: !!ch.opened, risky: !!ch.risky };
+        }),
+        sealPillars: sealPillars,
+        mirrorClones: (b.mirrorClones || []).map(function (cl) {
+          return { x: Math.round(cl.x), y: Math.round(cl.y), w: cl.w, h: cl.h, cx: Math.round(cl.cx), cy: Math.round(cl.cy), alive: !!cl.alive };
+        })
+      } : null,
+      beasts: (state.beasts || []).map(function (bs) {
+        return { id: bs.id, x: Math.round(bs.x), y: Math.round(bs.y), procGlow: Math.round((bs.procGlow || 0) * 100) / 100 };
+      }),
+      decoy: state.decoy ? {
+        x: Math.round(state.decoy.x), y: Math.round(state.decoy.y), r: state.decoy.r || 16,
+        life: Math.round(state.decoy.life * 10) / 10, maxLife: state.decoy.maxLife || 4.2
+      } : null,
+      bindTraps: (state.bindTraps || []).map(function (tr) {
+        return { x: Math.round(tr.x), y: Math.round(tr.y), r: tr.r || 58, life: Math.round(tr.life * 10) / 10, maxLife: tr.maxLife || 5.0 };
+      }),
+      players: state.players.map(function (pl) {
+        return {
+          pid: pl.pid, nick: pl.nick, classId: pl.classId, dead: !!pl.dead, deaths: pl.deaths || 0,
+          x: Math.round(pl.x), y: Math.round(pl.y), facing: pl.facing, aimAngle: Math.round(pl.aimAngle * 100) / 100,
+          walkTime: Math.round((pl.walkTime || 0) * 10) / 10,
+          hp: Math.ceil(pl.hp), maxHp: pl.maxHp, level: pl.level, exp: pl.exp, expNext: pl.expNext,
+          talismans: pl.talismans, soulStones: pl.soulStones, ammo: pl.ammo, magSize: pl.magSize,
+          dashCd: Math.round(pl.dashCd * 10) / 10, tacticalCd: Math.round(pl.tacticalCd * 10) / 10,
+          consumable: pl.consumable, wardCharges: pl.wardCharges || 0,
+          swingVisual: Math.round((pl.swingVisual || 0) * 100) / 100,
+          swingDir: pl.swingDir || 1,
+          swingWide: !!pl.swingWide,
+          thrustVisual: Math.round((pl.thrustVisual || 0) * 100) / 100,
+          thrustLen: pl.thrustLen || 118,
+          thrustWide: !!pl.thrustWide,
+          muzzleFlash: Math.round((pl.muzzleFlash || 0) * 100) / 100,
+          gunRecoil: Math.round((pl.gunRecoil || 0) * 100) / 100,
+          dashTimer: Math.round((pl.dashTimer || 0) * 100) / 100,
+          hurtFlash: Math.round((pl.hurtFlash || 0) * 100) / 100,
+          swordSoulCount: pl.swordSoulCount || 0,
+          swordSoulReady: !!pl.swordSoulReady,
+          beadPunchVisual: Math.round((pl.beadPunchVisual || 0) * 100) / 100,
+          moktakVisual: Math.round((pl.moktakVisual || 0) * 100) / 100,
+          monkKarmaCount: pl.monkKarmaCount || 0, monkKarmaReady: !!pl.monkKarmaReady,
+          shieldGuardCd: Math.round((pl.shieldGuardCd || 0) * 10) / 10,
+          upgrades: pl.upgrades, equip: pl.equip
+        };
+      }),
+      hostages: state.hostages.map(function (h) {
+        return {
+          id: h.id, typeId: h.typeId, role: h.role, elite: !!h.elite, broken: !!h.broken, scale: h.scale,
+          x: Math.round(h.x), y: Math.round(h.y), hp: Math.ceil(h.hp), maxHp: h.maxHp,
+          facingAngle: Math.round((h.facingAngle || 0) * 100) / 100,
+          stunTimer: h.stunTimer > 0 ? 1 : 0, bindTimer: h.bindTimer > 0 ? 1 : 0,
+          fearTimer: h.fearTimer > 0 ? 1 : 0,
+          talismanHp: h.talismanHp, talismanMaxHp: h.talismanMaxHp,
+          lungePhase: h.lungePhase || "none",
+          lungeTimer: Math.round((h.lungeTimer || 0) * 100) / 100,
+          lungeMaxWindup: h.lungeMaxWindup || 0.3,
+          lungeTargetX: Math.round(h.lungeTargetX || h.x),
+          lungeTargetY: Math.round(h.lungeTargetY || h.y),
+          chargeTimer: Math.round((h.chargeTimer || 0) * 100) / 100,
+          chargeMax: h.chargeMax || 0.28,
+          chargeAimX: Math.round(h.chargeAimX || h.x),
+          chargeAimY: Math.round(h.chargeAimY || h.y),
+          enraged: !!h.enraged,
+          tauntTimer: h.tauntTimer > 0 ? 1 : 0,
+          confused: !!h.confused,
+          fleeTimer: Math.round((h.fleeTimer || 0) * 10) / 10,
+          hurtFlash: Math.round((h.hurtFlash || 0) * 100) / 100
+        };
+      }),
+      projectiles: state.projectiles.map(function (pr) {
+        return { owner: pr.owner, kind: pr.kind, x: Math.round(pr.x), y: Math.round(pr.y), vx: Math.round(pr.vx), vy: Math.round(pr.vy), r: pr.r, color: pr.color, silver: !!pr.silver };
+      }),
+      hazards: state.hazards.map(function (hz) {
+        return { kind: hz.kind, x: Math.round(hz.x), y: Math.round(hz.y), r: hz.r || 0, halfW: hz.halfW || 0, delay: Math.round((hz.delay || 0) * 100) / 100, maxDelay: hz.maxDelay || 1, life: Math.round((hz.life || 0) * 10) / 10, maxLife: hz.maxLife || 1 };
+      }),
+      beams: (state.beams || []).slice(-10).map(function (bm) {
+        return { x1: Math.round(bm.x1), y1: Math.round(bm.y1), x2: Math.round(bm.x2), y2: Math.round(bm.y2), color: bm.color, life: Math.round(bm.life * 100) / 100, maxLife: bm.maxLife || 0.35, width: bm.width || 3 };
+      }),
+      ascensions: (state.ascensions || []).slice(-10).map(function (as) {
+        return { x: Math.round(as.x), y: Math.round(as.y), scale: as.scale || 1, color: as.color, life: Math.round(as.life * 100) / 100, maxLife: as.maxLife || 0.95 };
+      }),
+      rings: state.rings.slice(-12).map(function (rg) {
+        return { x: Math.round(rg.x), y: Math.round(rg.y), r: Math.round(rg.r), maxR: Math.round(rg.maxR), color: rg.color, life: Math.round(rg.life * 100) / 100, maxLife: rg.maxLife };
+      }),
+      drops: state.drops.map(function (dr) {
+        return {
+          kind: dr.kind, x: Math.round(dr.x), y: Math.round(dr.y), value: dr.value,
+          name: dr.name || "", enhanceLv: dr.enhanceLv || 0, imgKey: dr.imgKey || "", color: dr.color || "",
+          life: Math.round((dr.life || 10) * 10) / 10, maxLife: dr.maxLife || 10
+        };
+      }),
+      floatTexts: state.floatTexts.slice(-10).map(function (ft) {
+        return { id: ft.id || 0, x: Math.round(ft.x), y: Math.round(ft.y), text: ft.text, color: ft.color, big: !!ft.big };
+      })
+    };
+  }
+
+  function applyMultiSnapshot(sn) {
+    if (!sn) return;
+    state.timeLeft = sn.timeLeft;
+    state.stageTimeLeft = sn.stageTimeLeft;
+    state.timeFreezeTimer = sn.timeFreezeTimer || 0;
+    state.bossLootTimer = sn.bossLootTimer || 0;
+    state.purifyAnim = sn.purifyAnim || 0;
+    if (sn.stats) {
+      state.stats.totalScore = sn.stats.totalScore;
+      state.stats.stageScore = sn.stats.stageScore;
+    }
+    let needCamReset = false;
+    if (sn.b) {
+      if (!state.building || state.building.stageNum !== sn.b.stageNum || state.building.concept.id !== sn.b.conceptId) {
+        const diffCfg = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
+        const spec = C.getStageSpec(sn.b.stageNum, state.partySize, sn.b.conceptId, 1);
+        state.building = BES.MapBuilder.createIndoorBuilding(spec, diffCfg);
+        needCamReset = true;
+      }
+      const b = state.building;
+      b.hp = sn.b.hp;
+      b.maxHp = sn.b.maxHp;
+      b.core.cx = sn.b.coreCx;
+      b.core.cy = sn.b.coreCy;
+      b.core.x = b.core.cx - b.core.w / 2;
+      b.core.y = b.core.cy - b.core.h / 2;
+      b.core.hitFlash = sn.b.coreHitFlash || 0;
+      b.core.eyeHitTimer = sn.b.eyeHitTimer || 0;
+      b.core.eyeWinceTimer = sn.b.eyeWinceTimer || 0;
+      b.corePhase = sn.b.corePhase || 1;
+      b.isolated = !!sn.b.isolated;
+      b.eyeState = sn.b.eyeState;
+      b.eyeTimer = sn.b.eyeTimer || 0;
+      b.remainingPool = sn.b.remainingPool;
+      b.slainKarmaCount = sn.b.slainKarmaCount;
+      b.coreTelegraph = sn.b.coreTelegraph || 0;
+      b.coreNextPos = sn.b.coreNextPos || null;
+
+      // 랜덤 실내 오브젝트 좌표·상태를 방장 기준으로 완전 동기화
+      b.bell = sn.b.bell ? {
+        x: sn.b.bell.x, y: sn.b.bell.y, r: sn.b.bell.r || 22,
+        rung: !!sn.b.bell.rung,
+        ringAnim: sn.b.bell.ringAnim || 0,
+        resonanceTimer: sn.b.bell.resonanceTimer || 0,
+        resonanceUsed: !!sn.b.bell.resonanceUsed
+      } : null;
+      b.incense = sn.b.incense ? {
+        x: sn.b.incense.x, y: sn.b.incense.y, r: sn.b.incense.r || 20,
+        used: !!sn.b.incense.used,
+        anim: sn.b.incense.anim || 0
+      } : null;
+      if (sn.b.chests) {
+        b.chests = sn.b.chests.map(function (ch) {
+          return { x: ch.x, y: ch.y, r: ch.r || 18, opened: !!ch.opened, openAnim: 0, risky: !!ch.risky };
+        });
+      }
+      if (b.pillars) {
+        for (let pi = 0; pi < b.pillars.length; pi++) b.pillars[pi].hitFlash = 0;
+        if (sn.b.sealPillars) {
+          for (let si = 0; si < sn.b.sealPillars.length; si++) {
+            const sp = sn.b.sealPillars[si];
+            const pl = b.pillars[sp.idx];
+            if (pl) {
+              if (sp.seal) {
+                pl.sealPillar = true;
+                pl.sealHp = sp.hp;
+                pl.sealMaxHp = sp.maxHp;
+                pl.sealBroken = !!sp.broken;
+              }
+              pl.hitFlash = sp.hitFlash || 0;
+            }
+          }
+        }
+      }
+      if (sn.b.mirrorClones) {
+        b.mirrorClones = sn.b.mirrorClones.map(function (cl) {
+          return { kind: "mirror_clone", x: cl.x, y: cl.y, w: cl.w, h: cl.h, cx: cl.cx, cy: cl.cy, alive: !!cl.alive, hitFlash: 0 };
+        });
+      }
+    }
+    if (sn.beasts) {
+      state.beasts = sn.beasts.map(function (bs, idx) {
+        return { id: bs.id, x: bs.x, y: bs.y, bob: elapsedTotal * 3 + idx * 1.7, procGlow: bs.procGlow || 0 };
+      });
+    }
+    state.decoy = sn.decoy ? {
+      x: sn.decoy.x, y: sn.decoy.y, r: sn.decoy.r || 16,
+      life: sn.decoy.life, maxLife: sn.decoy.maxLife || 4.2, bob: elapsedTotal * 7
+    } : null;
+    state.bindTraps = sn.bindTraps || [];
+
+    if (sn.players) {
+      const myPid = BES.Net.getPid();
+      for (let i = 0; i < sn.players.length; i++) {
+        const sp = sn.players[i];
+        let local = state.players.find(function (x) { return x.pid === sp.pid; });
+        let isNewLocal = false;
+        if (!local) {
+          local = BES.Entities.createPlayer(sp.classId, state.diffId, sp.upgrades, null, state.hiddenBuffStacks, {}, [], sp.equip);
+          local.pid = sp.pid;
+          state.players.push(local);
+          isNewLocal = true;
+        }
+        const isMe = (sp.pid === myPid);
+        local.nick = sp.nick; local.dead = sp.dead; local.deaths = sp.deaths;
+        local.netTx = sp.x;
+        local.netTy = sp.y;
+        if (isNewLocal || needCamReset) {
+          local.x = sp.x;
+          local.y = sp.y;
+        } else if (isMe) {
+          const errD = Math.hypot(sp.x - local.x, sp.y - local.y);
+          if (errD > 110) {
+            local.x = sp.x; local.y = sp.y;
+          } else if (errD > 12) {
+            local.x += (sp.x - local.x) * 0.25;
+            local.y += (sp.y - local.y) * 0.25;
+          }
+        }
+        if (!isMe) {
+          local.facing = sp.facing;
+          local.aimAngle = sp.aimAngle;
+          local.walkTime = sp.walkTime;
+        }
+        local.swingVisual = Math.max(local.swingVisual || 0, sp.swingVisual || 0);
+        local.swingDir = sp.swingDir || 1;
+        local.swingWide = !!sp.swingWide;
+        local.thrustVisual = Math.max(local.thrustVisual || 0, sp.thrustVisual || 0);
+        local.thrustLen = sp.thrustLen || 118;
+        local.thrustWide = !!sp.thrustWide;
+        local.muzzleFlash = Math.max(local.muzzleFlash || 0, sp.muzzleFlash || 0);
+        local.gunRecoil = Math.max(local.gunRecoil || 0, sp.gunRecoil || 0);
+        local.dashTimer = sp.dashTimer || 0;
+        local.hurtFlash = Math.max(local.hurtFlash || 0, sp.hurtFlash || 0);
+        local.swordSoulCount = sp.swordSoulCount || 0;
+        local.swordSoulReady = !!sp.swordSoulReady;
+        local.hp = sp.hp; local.maxHp = sp.maxHp; local.level = sp.level; local.exp = sp.exp; local.expNext = sp.expNext;
+        local.talismans = sp.talismans; local.soulStones = sp.soulStones; local.ammo = sp.ammo; local.magSize = sp.magSize;
+        local.dashCd = sp.dashCd; local.tacticalCd = sp.tacticalCd; local.consumable = sp.consumable; local.wardCharges = sp.wardCharges;
+        local.beadPunchVisual = Math.max(local.beadPunchVisual || 0, sp.beadPunchVisual || 0);
+        local.moktakVisual = Math.max(local.moktakVisual || 0, sp.moktakVisual || 0);
+        local.monkKarmaCount = sp.monkKarmaCount || 0; local.monkKarmaReady = !!sp.monkKarmaReady;
+        local.shieldGuardCd = sp.shieldGuardCd || 0;
+        if (sp.upgrades) local.upgrades = sp.upgrades;
+        if (sp.equip) local.equip = sp.equip;
+        if (isMe) {
+          state.player = local;
+          state.upgrades = local.upgrades;
+          state.equip = local.equip;
+        }
+      }
+    }
+    const prevHostMap = {};
+    for (let hi = 0; hi < state.hostages.length; hi++) prevHostMap[state.hostages[hi].id] = state.hostages[hi];
+    state.hostages = (sn.hostages || []).map(function (h) {
+      const old = prevHostMap[h.id];
+      h.r = h.elite ? 17 : 14;
+      h.tx = h.x; h.ty = h.y;
+      if (old && Math.hypot(h.x - old.x, h.y - old.y) < 180) {
+        h.x = old.x; h.y = old.y;
+        h.bobPhase = old.bobPhase || 0;
+        h.animTime = old.animTime || 0;
+      } else {
+        h.bobPhase = elapsedTotal * 5;
+        h.animTime = elapsedTotal * 7;
+      }
+      return h;
+    });
+    state.projectiles = (sn.projectiles || []).map(function (pr) { pr.life = 1; return pr; });
+    state.hazards = sn.hazards || [];
+    state.beams = sn.beams || [];
+    state.ascensions = sn.ascensions || [];
+    state.rings = sn.rings || [];
+    state.drops = (sn.drops || []).map(function (dr) {
+      dr.bob = elapsedTotal * 5;
+      dr.life = typeof dr.life === "number" ? dr.life : 10;
+      dr.maxLife = dr.maxLife || 10;
+      return dr;
+    });
+    if (sn.floatTexts && sn.floatTexts.length > 0) {
+      if (!state._seenFtIds) state._seenFtIds = {};
+      for (let fi = 0; fi < sn.floatTexts.length; fi++) {
+        const ft = sn.floatTexts[fi];
+        if (ft.id && !state._seenFtIds[ft.id]) {
+          state._seenFtIds[ft.id] = true;
+          state.floatTexts.push({
+            id: ft.id, x: ft.x, y: ft.y, vy: ft.big ? -48 : -34,
+            text: ft.text, color: ft.color || "#fff", big: !!ft.big,
+            life: ft.big ? 1.15 : 0.82, maxLife: ft.big ? 1.15 : 0.82
+          });
+        }
+      }
+    }
+    if (needCamReset && state.building) {
+      const fx = state.player ? state.player.x : state.building.entrySpawnPos.x;
+      const fy = state.player ? state.player.y : state.building.entrySpawnPos.y;
+      BES.Camera.reset(state.building.worldW, state.building.worldH, fx, fy);
+    }
+  }
+
+  function initNetHandlers() {
+    if (!BES.Net) return;
+    BES.Net.setHandlers({
+      onOpen: function (info) {
+        const nick = (document.getElementById("lobby-nick") || {}).value || "퇴마사";
+        BES.Net.sendJoinInfo(nick, lobbyClass, lobbyReady);
+        const cb = document.getElementById("btn-lobby-connect");
+        if (cb && BES.Net.getTransport() === "ws") cb.textContent = "정보 갱신";
+        if (BES.Net.getTransport() === "p2p") {
+          const code = BES.Net.getRoomCode();
+          showToast(BES.Net.isHost() ? ("🌍 P2P 방 생성 완료! 방 코드: " + code) : ("🌍 P2P 방 [" + code + "] 합류 성공!"));
+        } else {
+          showToast("🏠 LAN 서버 연결 성공!");
+        }
+      },
+      onAlreadyConnected: function () {
+        const nick = (document.getElementById("lobby-nick") || {}).value || "퇴마사";
+        BES.Net.sendJoinInfo(nick, lobbyClass, lobbyReady);
+        showToast("이미 연결됨 — 닉네임·직업 정보를 갱신했습니다.");
+      },
+      onClose: function () {
+        const cb = document.getElementById("btn-lobby-connect");
+        if (cb) cb.textContent = "접속";
+        const pill = document.getElementById("lobby-status-pill");
+        if (pill) pill.textContent = "연결 대기";
+      },
+      onLobby: renderLobbyUI,
+      onGameStarted: function (lb) { startMultiRun(lb); },
+      onGameEnded: function () {
+        returnToTitle(true);
+      },
+      onSnapshot: applyMultiSnapshot,
+      onPeerLeft: function (rpid) {
+        if (!state.isMulti || !state.players) return;
+        const rp = state.players.find(function (x) { return x.pid === rpid; });
+        if (rp) {
+          rp.dead = true;
+          rp.hp = 0;
+          showToast("⚠ " + (rp.nick || "팀원") + " 연결이 끊어졌습니다.");
+          if (state.mode === "playing" && BES.Entities.getAlivePlayers(state).length === 0) {
+            handlePlayerDeath("파티 전멸");
+          }
+        }
+      },
+      onClientAction: function (rpid, action, payload) {
+        const rp = state.players.find(function (x) { return x.pid === rpid; });
+        if (!rp) return;
+        if (action === "shop_buy") {
+          buyShopItemFor(rp, payload.itemId);
+        } else if (action === "shop_equip") {
+          const savedP = state.player, savedEq = state.equip, savedUp = state.upgrades;
+          state.player = rp; state.equip = rp.equip; state.upgrades = rp.upgrades;
+          buyShopEquip(payload.slot);
+          state.player = savedP; state.equip = savedEq; state.upgrades = savedUp;
+        } else if (action === "reward_pick" && payload.ch) {
+          const ch = payload.ch;
+          if (ch.kind === "relic") rp.relics[ch.id] = (rp.relics[ch.id] || 0) + 1;
+          else if (ch.kind === "passive" && rp.passives.indexOf(ch.id) === -1) rp.passives.push(ch.id);
+          else if (ch.kind === "bonus_tal") rp.talismans += 4;
+          else if (ch.kind === "bonus_soul") rp.soulStones += 4;
+          BES.Entities.recalcPlayerStats(rp, rp.upgrades, state.hiddenBuffStacks, rp.relics, rp.passives);
+        }
+      },
+      onHostEvent: function (ev, payload) {
+        if (ev === "open_shop_wait") {
+          state.multiWaitingShop = true;
+          renderShopModal(payload.reason || "팀원 정화 대기 중");
+          modalShop.classList.remove("hidden");
+        } else if (ev === "wipe") {
+          state.multiWaitingShop = false;
+          state.mode = "shop";
+          renderShopModal(payload.reason || "파티 전멸");
+          modalShop.classList.remove("hidden");
+        } else if (ev === "stage_clear") {
+          state.multiWaitingShop = false;
+          modalShop.classList.add("hidden");
+          state.rewardRerollUsed = false;
+          state.rewardChoices = BES.Systems.generateRewardChoices(state);
+          state.rewardPickedIdx = 0;
+          state.mode = "briefing";
+          document.getElementById("briefing-title").textContent = "제 " + (payload.stageNum || state.stageNum) + " 채 정화 완료";
+          document.getElementById("btn-briefing-next").textContent = "선택 전리품 확정 (방장 이동 대기)";
+          renderRewardChoices();
+          modalBriefing.classList.remove("hidden");
+        } else if (ev === "stage_enter") {
+          state.multiWaitingShop = false;
+          modalShop.classList.add("hidden");
+          modalBriefing.classList.add("hidden");
+          state.mode = "playing";
+          state.scene = "indoor";
+          showToast("제 " + payload.stageNum + " 채 동시 돌입!");
+        } else if (ev === "game_over") {
+          state.clearedStages = payload.cleared || state.clearedStages;
+          state.highestReach = payload.reach || state.highestReach;
+          showFinalGameOver();
+        }
+      },
+      onHostLeft: function () {
+        showToast("⚠ 방장이 나가 멀티 세션이 종료되었습니다.");
+        returnToTitle(true);
+      },
+      onError: function (msg) { showToast("⚠ " + msg); }
+    });
+
+    const btnOpenLobby = document.getElementById("btn-open-lobby");
+    if (btnOpenLobby) btnOpenLobby.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      const isLocalExe = (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
+      openLobbyModal(false, isLocalExe ? "p2p" : "p2p", null);
+    });
+
+    document.querySelectorAll(".lobby-mode-tab").forEach(function (tb) {
+      tb.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        const mode = tb.getAttribute("data-lmode") || "p2p";
+        if (mode !== lobbyTab && BES.Net.isActive()) {
+          BES.Net.disconnect();
+          const sb = document.getElementById("lobby-share-banner");
+          if (sb) sb.classList.add("hidden");
+          const pl = document.getElementById("lobby-players-list");
+          if (pl) pl.innerHTML = "";
+        }
+        setLobbyTab(mode);
+      });
+    });
+
+    const btnP2pHost = document.getElementById("btn-p2p-host");
+    if (btnP2pHost) btnP2pHost.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      const nick = (document.getElementById("lobby-nick") || {}).value || "퇴마사";
+      const pill = document.getElementById("lobby-status-pill");
+      if (pill) pill.textContent = "방 생성 중...";
+      BES.Net.createP2PRoom(nick, lobbyClass);
+    });
+
+    const btnP2pJoin = document.getElementById("btn-p2p-join");
+    if (btnP2pJoin) btnP2pJoin.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      const code = (document.getElementById("lobby-room-code") || {}).value || "";
+      const pill = document.getElementById("lobby-status-pill");
+      if (pill) pill.textContent = "방 참가 중...";
+      BES.Net.joinP2PRoom(code);
+    });
+
+    const btnCopyShare = document.getElementById("btn-copy-share");
+    if (btnCopyShare) btnCopyShare.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      if (!currentShareText) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(currentShareText).then(function () {
+          showToast("📋 초대 정보를 클립보드에 복사했습니다!");
+        }).catch(function () {
+          showToast("복사할 주소: " + currentShareText);
+        });
+      } else {
+        showToast("공유 정보: " + currentShareText);
+      }
+    });
+
+    const btnConn = document.getElementById("btn-lobby-connect");
+    if (btnConn) btnConn.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      const u = (document.getElementById("lobby-ws-url") || {}).value || "";
+      BES.Net.connect(u);
+    });
+    const btnClose = document.getElementById("btn-lobby-close");
+    if (btnClose) btnClose.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      BES.Net.disconnect();
+      const sb = document.getElementById("lobby-share-banner");
+      if (sb) sb.classList.add("hidden");
+      const pl = document.getElementById("lobby-players-list");
+      if (pl) pl.innerHTML = "";
+      if (modalLobby) modalLobby.classList.add("hidden");
+    });
+    const btnReady = document.getElementById("btn-lobby-ready");
+    if (btnReady) btnReady.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      lobbyReady = !lobbyReady;
+      btnReady.textContent = lobbyReady ? "준비 취소" : "준비 완료";
+      const nick = (document.getElementById("lobby-nick") || {}).value || "퇴마사";
+      BES.Net.sendJoinInfo(nick, lobbyClass, lobbyReady);
+    });
+    const LOBBY_CLS_DESC = {
+      warrior: "⚔ <strong>무사:</strong> 근접 딜러 · [F] 칼등 쳐내기 · [Q] 대성불진 · 추가무기: 퇴마 장창",
+      gunner:  "🔫 <strong>포수:</strong> 원거리 딜러 · [F] 짚인형 유인 · [Q] 영혼 도발 · 추가무기: 퇴마 산탄총",
+      monk:    "📿 <strong>파계승 (멀티전용):</strong> 탱커·힐러 · <strong>핵 공격 불가 · 인질 타격 성불</strong> · [F] 사자후(인질 분산) · [Q] 영석 비례 파티 전체 회복 · 무기: 염주 / 퇴마 목탁"
+    };
+    const nickInp = document.getElementById("lobby-nick");
+    if (nickInp) {
+      nickInp.addEventListener("input", function () {
+        if (BES.Net.isActive()) BES.Net.sendJoinInfo(nickInp.value || "퇴마사", lobbyClass, lobbyReady);
+      });
+    }
+    document.querySelectorAll(".lobby-cls-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        document.querySelectorAll(".lobby-cls-btn").forEach(function (x) { x.classList.remove("active"); });
+        b.classList.add("active");
+        lobbyClass = b.getAttribute("data-lclass") || "warrior";
+        const descEl = document.getElementById("lobby-cls-desc");
+        if (descEl && LOBBY_CLS_DESC[lobbyClass]) descEl.innerHTML = LOBBY_CLS_DESC[lobbyClass];
+        const nick = (document.getElementById("lobby-nick") || {}).value || "퇴마사";
+        BES.Net.sendJoinInfo(nick, lobbyClass, lobbyReady);
+      });
+    });
+    const btnStart = document.getElementById("btn-lobby-start");
+    if (btnStart) btnStart.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      BES.Net.sendHostConfig(selectedDiff, selectedBeasts);
+      BES.Net.sendStartGame();
+    });
+
+    // PWA 홈 화면 설치 버튼 자동 연동
+    let deferredPwaPrompt = null;
+    const btnPwa = document.getElementById("btn-pwa-install");
+    window.addEventListener("beforeinstallprompt", function (ev) {
+      ev.preventDefault();
+      deferredPwaPrompt = ev;
+      if (btnPwa) btnPwa.classList.remove("hidden");
+    });
+    if (btnPwa) {
+      btnPwa.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        if (!deferredPwaPrompt) return;
+        deferredPwaPrompt.prompt();
+        deferredPwaPrompt.userChoice.then(function () {
+          deferredPwaPrompt = null;
+          btnPwa.classList.add("hidden");
+        }).catch(function () {});
+      });
+    }
+  }
+
+  // 60 FPS 메인 루프 (10분 전체 시계 + 채별 1분 시계 + 막판 10초 북소리)
+  // ---------------------------------------------------------
+
+  let clientSfxAtkCd = 0;
+  function stepClientPrediction(dt, inp) {
+    if (clientSfxAtkCd > 0) clientSfxAtkCd -= dt;
+    const p = state.player;
+    const b = state.building;
+    if (p && !p.dead && b && inp) {
+      const mx = inp.moveX || 0, my = inp.moveY || 0;
+      const mlen = Math.hypot(mx, my);
+      const prevX = p.x, prevY = p.y;
+      if (mlen > 0.05) {
+        const effSpd = (p.spd || 184) * (1 - ((b.stageSpec && b.stageSpec.moveSlow) || 0));
+        p.x += (mx / Math.max(1, mlen)) * effSpd * dt;
+        p.y += (my / Math.max(1, mlen)) * effSpd * dt;
+        p.walkTime = (p.walkTime || 0) + dt * 9;
+      }
+      const A = b.arena;
+      p.x = Math.max(A.left + p.r, Math.min(A.right - p.r, p.x));
+      p.y = Math.max(A.top + p.r, Math.min(A.bottom - p.r, p.y));
+      function pushOutRect(rect) {
+        const cx = Math.max(rect.x, Math.min(rect.x + rect.w, p.x));
+        const cy = Math.max(rect.y, Math.min(rect.y + rect.h, p.y));
+        const dx = p.x - cx, dy = p.y - cy, d2 = dx * dx + dy * dy;
+        if (d2 < p.r * p.r) {
+          const d = Math.sqrt(d2) || 0.001;
+          p.x += (dx / d) * (p.r - d);
+          p.y += (dy / d) * (p.r - d);
+        }
+      }
+      if (b.core) pushOutRect(b.core);
+      if (b.pillars) {
+        for (let pi = 0; pi < b.pillars.length; pi++) {
+          const pl = b.pillars[pi];
+          pushOutRect({ x: pl.x + 2, y: pl.y + Math.round(pl.h * 0.42), w: pl.w - 4, h: Math.round(pl.h * 0.58) });
+        }
+      }
+      p.vx = (p.x - prevX) / Math.max(0.001, dt);
+      p.vy = (p.y - prevY) / Math.max(0.001, dt);
+      if (inp.hasAimAngle) {
+        p.aimAngle = inp.aimAngle;
+        p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+      }
+      // 즉각적인 로컬 타격감(모션/효과음) 선반영
+      if (inp.attackHeld && clientSfxAtkCd <= 0) {
+        clientSfxAtkCd = 1 / Math.max(1.2, p.aspd || 2.0);
+        if (p.classId === "warrior") { p.swingVisual = 0.19; p.swingDir = -(p.swingDir || 1); BES.Audio.slash(); }
+        else if (p.classId === "monk") { p.beadPunchVisual = 0.18; if (BES.Audio.beadPunch) BES.Audio.beadPunch(); }
+        else { p.muzzleFlash = 0.08; p.gunRecoil = 0.12; BES.Audio.gunshot(); }
+      }
+      if (inp.dashPressed && p.dashCd <= 0) BES.Audio.dash();
+      if (inp.talismanPressed && p.talismans > 0) BES.Audio.talismanThrow();
+      if (inp.tacticalFPressed && p.tacticalCd <= 0) BES.Audio.tacticalF(p.classId !== "gunner");
+      if (inp.skillQPressed && p.soulStones > 0) BES.Audio.skillQ();
+    }
+    // 원격 팀원 60fps 부드러운 보간 & 모션 감쇠
+    for (let i = 0; i < state.players.length; i++) {
+      const pl = state.players[i];
+      if (pl !== p && typeof pl.netTx === "number") {
+        const ox = pl.x, oy = pl.y;
+        pl.x += (pl.netTx - pl.x) * Math.min(1, dt * 16);
+        pl.y += (pl.netTy - pl.y) * Math.min(1, dt * 16);
+        pl.vx = (pl.x - ox) / Math.max(0.001, dt);
+        pl.vy = (pl.y - oy) / Math.max(0.001, dt);
+      }
+      if (pl.swingVisual > 0) pl.swingVisual = Math.max(0, pl.swingVisual - dt);
+      if (pl.thrustVisual > 0) pl.thrustVisual = Math.max(0, pl.thrustVisual - dt);
+      if (pl.muzzleFlash > 0) pl.muzzleFlash = Math.max(0, pl.muzzleFlash - dt);
+      if (pl.gunRecoil > 0) pl.gunRecoil = Math.max(0, pl.gunRecoil - dt);
+      if (pl.hurtFlash > 0) pl.hurtFlash = Math.max(0, pl.hurtFlash - dt);
+      if (pl.beadPunchVisual > 0) pl.beadPunchVisual = Math.max(0, pl.beadPunchVisual - dt);
+      if (pl.moktakVisual > 0) pl.moktakVisual = Math.max(0, pl.moktakVisual - dt);
+    }
+    // 인질·투사체·플로팅 텍스트 60fps 보간
+    for (let i = 0; i < state.hostages.length; i++) {
+      const h = state.hostages[i];
+      if (typeof h.tx === "number") {
+        h.x += (h.tx - h.x) * Math.min(1, dt * 16);
+        h.y += (h.ty - h.y) * Math.min(1, dt * 16);
+      }
+      h.bobPhase = (h.bobPhase || 0) + dt * 5;
+      h.animTime = (h.animTime || 0) + dt * 7;
+    }
+    for (let i = 0; i < state.projectiles.length; i++) {
+      const pr = state.projectiles[i];
+      pr.x += (pr.vx || 0) * dt;
+      pr.y += (pr.vy || 0) * dt;
+    }
+    for (let i = state.floatTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatTexts[i];
+      ft.y += ft.vy * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) state.floatTexts.splice(i, 1);
+    }
+    for (let i = state.beams.length - 1; i >= 0; i--) {
+      state.beams[i].life -= dt;
+      if (state.beams[i].life <= 0) state.beams.splice(i, 1);
+    }
+    for (let i = state.ascensions.length - 1; i >= 0; i--) {
+      state.ascensions[i].y -= 60 * dt;
+      state.ascensions[i].life -= dt;
+      if (state.ascensions[i].life <= 0) state.ascensions.splice(i, 1);
+    }
+    for (let i = state.rings.length - 1; i >= 0; i--) {
+      const rg = state.rings[i];
+      rg.life -= dt;
+      if (rg.maxLife > 0) rg.r = rg.maxR * (1 - Math.max(0, rg.life) / rg.maxLife);
+      if (rg.life <= 0) state.rings.splice(i, 1);
+    }
+    if (state.decoy) state.decoy.bob = (state.decoy.bob || 0) + dt * 7;
+    for (let i = 0; i < state.beasts.length; i++) state.beasts[i].bob = (state.beasts[i].bob || 0) + dt * 3;
+  }
+
+  let lastTs = 0;
+  let elapsedTotal = 0;
+
+  function tick(ts) {
+    if (!lastTs) lastTs = ts;
+    const rawDt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    elapsedTotal += rawDt;
+
+    if (toastTimer > 0) { toastTimer -= rawDt; if (toastTimer <= 0) bannerToast.classList.add("hidden"); }
+    if (bossCutinTimer > 0) { bossCutinTimer -= rawDt; if (bossCutinTimer <= 0 && bossCutin) bossCutin.classList.add("hidden"); }
+    if (conceptScrollTimer > 0) { conceptScrollTimer -= rawDt; if (conceptScrollTimer <= 0) conceptScroll.classList.add("hidden"); }
+    if (hiddenScrollTimer > 0) { hiddenScrollTimer -= rawDt; if (hiddenScrollTimer <= 0) hiddenScroll.classList.add("hidden"); }
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - rawDt * 26);
+    if (state.zoomPulse > 0) state.zoomPulse = Math.max(0, state.zoomPulse - rawDt * 9.5);
+    if (state.chromaTimer > 0) state.chromaTimer = Math.max(0, state.chromaTimer - rawDt);
+
+    // 10분 전체 시계 (실내 전투 및 사망 팝업 영혼상점 중 계속 진행) + 채별 1분 시계 (실내 전투 중 진행)
+    if (state.timerActive && state.scene === "indoor" && state.purifyAnim <= 0 && !(state.bossLootTimer > 0) && (state.mode === "playing" || state.mode === "shop")) {
+      if (state.timeFreezeTimer > 0) {
+        state.timeFreezeTimer = Math.max(0, state.timeFreezeTimer - rawDt);
+      } else {
+        state.timeLeft -= rawDt;
+        if (state.timeLeft <= 0) {
+          state.timeLeft = 0;
+          if (state.isMulti && BES.Net.isHost()) {
+            BES.Net.sendHostEvent("game_over", { cleared: state.clearedStages, reach: state.highestReach });
+            BES.Net.sendEndGame();
+          }
+          showFinalGameOver();
+        } else if (state.mode === "playing") {
+          state.stageTimeLeft -= rawDt;
+          // 마지막 10초 전통 북소리 카운트다운!
+          const ceilSec = Math.ceil(state.stageTimeLeft);
+          if (ceilSec <= 10 && ceilSec >= 1 && ceilSec < state.lastDrumSec) {
+            state.lastDrumSec = ceilSec;
+            BES.Audio.drumBeat(ceilSec <= 5);
+          }
+          if (state.stageTimeLeft <= 0) {
+            state.stageTimeLeft = 0;
+            handlePlayerDeath("제한 시간 초과");
+          }
+        }
+      }
+    }
+
+    try {
+      stageEl.classList.toggle("fever-active", !!(state.player && state.player.feverTimer > 0));
+      if (state.mode === "playing") {
+        if (state.scene === "indoor") {
+          const isFever = !!(state.player && state.player.feverTimer > 0);
+          const isUrgent = (state.stageTimeLeft <= C.URGENT_STAGE_SEC || state.timeLeft <= 45);
+          const isBoss = !!(state.building && state.building.bossGimmick);
+          BES.Audio.setBgmMode(isFever ? "fever" : (isUrgent ? "urgent" : (isBoss ? "boss" : "indoor")));
+        } else {
+          BES.Audio.setBgmMode("outdoor");
+        }
+        if (state.scene === "outdoor") {
+          const inp = BES.Input.poll(state.player, false);
+          BES.Entities.updateOutdoor(state, rawDt, inp);
+        } else if (state.scene === "entering") {
+          state.enterAnim += rawDt;
+          if (state.enterAnim >= 0.62) finishEnterIndoor();
+        } else if (state.scene === "indoor") {
+          if (state.isMulti && !BES.Net.isHost()) {
+            const inp = BES.Input.poll(state.player, true);
+            stepClientPrediction(rawDt, inp);
+            if (state.player && !state.player.dead) BES.Net.sendInput(inp, ts);
+          } else {
+            if (state.hitstop > 0) state.hitstop -= rawDt;
+            else {
+              const inp = BES.Input.poll(state.player, true);
+              BES.Entities.updateIndoor(state, rawDt, inp);
+            }
+            if (state.isMulti && BES.Net.isHost()) {
+              BES.Net.sendSnapshot(buildMultiSnapshot(), ts, false);
+            }
+          }
+          const camTgt = (state.player && state.player.dead && state.isMulti)
+            ? (BES.Entities.getAlivePlayers(state)[0] || state.player)
+            : state.player;
+          if (camTgt) BES.Camera.follow(camTgt.x, camTgt.y, rawDt);
+        }
+        updateHud(elapsedTotal);
+      } else if (state.mode === "shop") {
+        BES.Input.pollMenuGamepad("shop");
+        BES.Audio.setBgmMode("outdoor");
+        updateHud(elapsedTotal);
+      } else {
+        if (state.mode === "paused" || state.mode === "briefing") {
+          BES.Input.pollMenuGamepad(state.mode);
+        }
+        BES.Audio.setBgmMode("off");
+      }
+
+      BES.Render.drawAll(ctx, state, elapsedTotal);
+    } catch (err) {
+      if (BES.ErrorLogger) {
+        BES.ErrorLogger.record("LOOP_EXCEPTION", err && err.message ? err.message : String(err), err && err.stack ? err.stack : "");
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener("resize", updateViewportScale);
+  window.addEventListener("orientationchange", function () { setTimeout(updateViewportScale, 120); });
+
+  if (BES.ErrorLogger) {
+    BES.ErrorLogger.setStateProvider(function () {
+      return {
+        mode: state.mode, scene: state.scene, stageNum: state.stageNum,
+        clearedStages: state.clearedStages, totalDeaths: state.stats.totalDeaths,
+        classId: state.classId, partySize: state.partySize,
+        timeLeft: Number(state.timeLeft.toFixed(1)),
+        stageTimeLeft: Number(state.stageTimeLeft.toFixed(1)),
+        karma: state.building ? state.building.slainKarmaCount : 0,
+        relics: state.relics, passives: state.passives,
+        playerLv: state.player ? state.player.level : null,
+        playerHp: state.player ? Math.ceil(state.player.hp) : null,
+        buildingHp: state.building ? Math.round(state.building.hp) : null
+      };
+    });
+    BES.ErrorLogger.setOnLog(function (_entry, count) {
+      const btn = document.getElementById("btn-error-log");
+      if (!btn) return;
+      if (count > 0) { btn.classList.remove("hidden"); btn.textContent = "⚠ " + count; }
+      else btn.classList.add("hidden");
+    });
+    if (BES.ErrorLogger.getCount() > 0) {
+      const btn = document.getElementById("btn-error-log");
+      if (btn) { btn.classList.remove("hidden"); btn.textContent = "⚠ " + BES.ErrorLogger.getCount(); }
+    }
+  }
+
+  state.outdoor = BES.MapBuilder.createOutdoorMap(1, 1);
+  BES.Sprites.renderPreviews();
+  if (BES.Assets && typeof BES.Assets.preload === "function") {
+    BES.Assets.preload(function (st) {
+      if (st && st.loaded > 0) {
+        BES.Sprites.clearCaches();
+        BES.Sprites.renderPreviews();
+      }
+    });
+  }
+  bindUI();
+  initNetHandlers();
+  applyLoadedSettings();
+  if (window.location.search) {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get("room");
+    if (roomParam) {
+      const startRoomJoin = function () { openLobbyModal(false, "p2p", roomParam); };
+      if (document.readyState === "complete") setTimeout(startRoomJoin, 150);
+      else window.addEventListener("load", function () { setTimeout(startRoomJoin, 150); }, { once: true });
+    } else if (params.get("multi") === "1") {
+      setTimeout(function () { openLobbyModal(true, "lan", null); }, 250);
+    }
+  }
+  renderBestRecordsOnTitle();
+  try {
+    if (!localStorage.getItem(OPENING_SEEN_KEY)) showOpening(0);
+  } catch (_) {
+    showOpening(0);
+  }
+  updateViewportScale();
+  requestAnimationFrame(tick);
+})();

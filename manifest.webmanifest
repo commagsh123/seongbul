@@ -1,0 +1,25 @@
+{
+  "name": "성불시켜드립니다 — 근대 동양 퇴마 활극",
+  "short_name": "성불시켜드립니다",
+  "description": "PC·모바일 공용 5분 스피드 퇴마 액션 RPG (오프라인 싱글 · P2P/LAN 멀티 · 게임패드 지원)",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#07080d",
+  "theme_color": "#07080d",
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

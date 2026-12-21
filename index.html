@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>성불시켜드립니다 v2.7 — PC·모바일 크로스플레이 에디션</title>
+  <meta name="theme-color" content="#07080d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+  <link rel="stylesheet" href="css/style.css?v=2.7.0" />
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage">
+      <!-- 메인 16비트 게임 캔버스 (1280x720 고정 논리 해상도) -->
+      <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+      <!-- 상단 현황판 (v1.0 미니멀 클린 3구역) -->
+      <header id="hud-top" class="hidden">
+        <!-- 좌측: 현재 채 · 공적 · 성장 · 통합 아이콘 배지 1줄 -->
+        <div class="hud-left">
+          <div class="hud-panel stage-box">
+            <div class="stage-row">
+              <span id="hud-stage-label" class="gold-text">제 1 채</span>
+              <span id="hud-diff-badge" class="diff-badge">보통 · 1인</span>
+            </div>
+            <div class="score-row">
+              <span>공적 <strong id="hud-score" class="gold-text">0</strong></span>
+              <strong id="hud-exp-mult" class="cyan-text">×1.0</strong>
+            </div>
+          </div>
+          <div id="hud-badges-bar" class="hud-panel badges-bar hidden">
+            <div id="unified-badge-chips" class="beast-chips"></div>
+          </div>
+          <div id="weapon-swap-pill" class="weapon-swap-pill hidden" title="무기 교체 [Tab / V]">
+            <div class="ws-top-row"><span id="ws-name">⚔ 퇴마 장창</span><small>[Tab/V] 교체</small></div>
+            <div id="ws-bar-track" class="ws-bar-track hidden"><div id="ws-bar-fill" class="ws-bar-fill" style="width:0%"></div></div>
+          </div>
+          <div id="party-slots" class="party-slots" data-max-party="5" aria-label="동료 현황 영역"></div>
+        </div>
+
+        <!-- 중앙: 건물 체력 · 45초/5분 이중 시계 · 핵심 3지표 -->
+        <div class="hud-center">
+          <div class="hud-panel boss-box">
+            <div class="boss-header">
+              <div class="boss-title-wrap">
+                <span id="boss-name" class="boss-name">제 1 채 · 음산한 목조 폐가</span>
+                <span id="boss-debuff" class="debuff-tag">입장 대기</span>
+                <span id="boss-gimmick-badge" class="gimmick-badge hidden">특수 전각</span>
+                <span id="karma-badge" class="karma-badge hidden">업보 1회 · 다음 ×6</span>
+              </div>
+              <div class="timer-pair">
+                <div id="stage-timer-box" class="timer-box stage-timer-box">정화 00:45.0</div>
+                <div id="timer-box" class="timer-box">전체 05:00.0</div>
+              </div>
+            </div>
+            <div class="boss-hp-track">
+              <div id="boss-hp-trail" class="boss-hp-trail" style="width:100%"></div>
+              <div id="boss-hp-fill" class="boss-hp-fill" style="width:100%"></div>
+              <span id="boss-hp-text" class="boss-hp-text">건물 체력 680 / 680</span>
+            </div>
+            <div class="boss-subrow clean-subrow">
+              <span id="core-shield-pill" class="sub-pill">핵 보호 0%</span>
+              <span id="scaling-badge" class="sub-pill gold-text">AI 1단</span>
+              <span class="sub-pill">인질 <strong id="hostage-count" class="crimson-text">0/10 (잔여 21)</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 우측: 컴팩트 아이콘 조작 바 -->
+        <div class="hud-right">
+          <button id="btn-error-log" class="top-btn err-btn hidden" title="오류 기록(.txt) 저장">⚠ 0</button>
+          <button id="btn-sound" class="top-btn icon-top-btn" title="효과음 켜기/끄기">🔊</button>
+          <button id="btn-bgm" class="top-btn icon-top-btn" title="배경음악 켜기/끄기">🎵</button>
+          <button id="btn-vpad-toggle" class="top-btn icon-top-btn" title="가상 패드 켜기/끄기">🎮</button>
+          <button id="btn-fullscreen" class="top-btn icon-top-btn" title="전체화면 전환">⛶</button>
+          <button id="btn-menu" class="top-btn icon-top-btn" title="일시정지 메뉴">⏸</button>
+          <button id="btn-home" class="top-btn icon-top-btn danger-btn" title="시작화면 복귀">🏠</button>
+        </div>
+      </header>
+
+      <!-- 하단 초슬림 독 (좌측 미니 상태창 / 우측 컴팩트 기술칸 · 근접 시 자동 반투명) -->
+      <footer id="hud-bottom" class="hidden">
+        <div class="hud-panel status-panel">
+          <div class="portrait-frame" id="portrait-frame">
+            <canvas id="portrait-canvas" width="48" height="48"></canvas>
+            <span id="portrait-state-tag" class="portrait-state-tag hidden"></span>
+          </div>
+          <div class="status-info">
+            <div class="status-top">
+              <strong id="player-title" class="gold-text">1단 무사</strong>
+              <span class="dock-res-pills">
+                <span id="badge-tal" class="res-badge tal-badge">부적 <b id="stat-tal">2</b></span>
+                <span id="badge-soul" class="res-badge soul-badge empty">영석 <b id="stat-soul">0</b></span>
+              </span>
+              <span id="player-hp-text" class="hp-num">145/145</span>
+            </div>
+            <div class="bar-track hp-track">
+              <div id="player-hp-trail" class="hp-trail" style="width:100%"></div>
+              <div id="player-hp-fill" class="bar-fill hp-fill" style="width:100%"></div>
+            </div>
+            <div class="bar-track exp-track">
+              <div id="player-exp-fill" class="bar-fill exp-fill" style="width:0%"></div>
+            </div>
+            <div class="dock-class-row">
+              <span id="dock-class-label">검심</span>
+              <div class="dock-class-track"><div id="dock-class-fill" class="dock-class-fill" style="width:0%"></div></div>
+              <span id="dock-class-val">0/5</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="skill-bar">
+          <div id="slot-dash" class="skill-slot">
+            <div class="slot-key">[스페이스] 회피</div>
+            <div id="slot-dash-state" class="slot-val ready">준비됨</div>
+            <div class="slot-cd-bar"><div id="slot-dash-bar" class="slot-cd-fill" style="width:100%"></div></div>
+          </div>
+          <div id="slot-talisman" class="skill-slot">
+            <div class="slot-key">[우클/E] 부적</div>
+            <div id="slot-talisman-state" class="slot-val">보유 2장</div>
+          </div>
+          <div id="slot-f" class="skill-slot">
+            <div id="slot-f-name" class="slot-key">[F] 칼등 쳐내기</div>
+            <div id="slot-f-state" class="slot-val ready">준비됨</div>
+          </div>
+          <div id="slot-q" class="skill-slot">
+            <div id="slot-q-name" class="slot-key">[Q] 대성불진</div>
+            <div id="slot-q-state" class="slot-val">영혼석 부족</div>
+          </div>
+          <div id="slot-c" class="skill-slot">
+            <div id="slot-c-name" class="slot-key">[C] 소모품</div>
+            <div id="slot-c-state" class="slot-val">비어 있음</div>
+          </div>
+          <div id="slot-extra" class="skill-slot">
+            <div id="slot-extra-name" class="slot-key">[특성] 검심(劍心)</div>
+            <div id="slot-extra-state" class="slot-val">핵심 0 / 5타</div>
+          </div>
+        </div>
+      </footer>
+
+      <!-- 모바일 가상 컨트롤러 레이어 -->
+      <div id="touch-layer" class="hidden">
+        <div id="vjoy-zone" class="vjoy-zone">
+          <div id="vjoy-base" class="vjoy-base">
+            <div id="vjoy-knob" class="vjoy-knob"></div>
+          </div>
+          <div class="vjoy-label">이동 · 조준</div>
+        </div>
+
+        <div id="vpad-actions" class="vpad-actions">
+          <button id="vbtn-swap" class="vbtn vbtn-swap hidden" data-action="swapWeapon">교체<br><small>무기</small></button>
+          <button id="vbtn-reload" class="vbtn vbtn-reload hidden" data-action="reload">장전<br><small>R</small></button>
+          <button id="vbtn-item" class="vbtn vbtn-item" data-action="consumable">소모<br><small>없음</small></button>
+          <button id="vbtn-tac" class="vbtn vbtn-tac" data-action="tacticalF">칼등<br><small>F</small></button>
+          <button id="vbtn-q" class="vbtn vbtn-q" data-action="skillQ">비기<br><small>Q</small></button>
+          <button id="vbtn-dash" class="vbtn vbtn-dash" data-action="dash">회피<br><small>신법</small></button>
+          <button id="vbtn-tal" class="vbtn vbtn-tal" data-action="talisman">부적<br><small>2장</small></button>
+          <button id="vbtn-atk" class="vbtn vbtn-atk" data-action="attack">공격</button>
+        </div>
+      </div>
+
+      <!-- 중앙 알림 배너 & 보스 전각 컷인 & 건물 입장 시 저주 속성 두루마리 -->
+      <div id="banner-toast" class="banner-toast hidden"></div>
+      <div id="boss-cutin" class="boss-cutin hidden">
+        <div id="bc-sub" class="bc-sub">제 3 채 보스 전각</div>
+        <div id="bc-title" class="bc-title">🔮 봉인 기둥의 사당</div>
+        <div id="bc-desc" class="bc-desc">보라색 봉인 기둥을 파괴해 악령핵 결계를 깨뜨려라!</div>
+      </div>
+      <div id="concept-scroll" class="concept-scroll hidden">
+        <div id="cs-stage" class="cs-stage">제 1 채 · 음산한 목조 폐가</div>
+        <div id="cs-title" class="cs-title">저주 속성: 암흑의 장막</div>
+        <div id="cs-desc" class="cs-desc">짙은 음기가 실내를 뒤덮습니다.</div>
+      </div>
+      <div id="hidden-scroll" class="hidden-scroll hidden">
+        <div id="hs-sub" class="hs-sub">제 1 채 숨겨진 성불 조건 달성</div>
+        <div id="hs-title" class="hs-title">風 질풍의 비전</div>
+        <div id="hs-desc" class="hs-desc">5분 판이 끝날 때까지 영구 유지됩니다.</div>
+      </div>
+
+      <!-- 최초 시작 오프닝 & 퇴마 지침서 (전체화면 3장 두루마리) -->
+      <section id="screen-opening" class="opening-screen hidden">
+        <div class="opening-backdrop"></div>
+        <div class="opening-scroll-box">
+          <div class="opening-topbar">
+            <div class="opening-brand">성불시켜드립니다 · 퇴마 출정 서문</div>
+            <div class="opening-top-right">
+              <span id="opening-step-label" class="opening-step-pill">제 1 장 / 3</span>
+              <button id="btn-opening-skip" class="top-btn">건너뛰기 [ESC]</button>
+            </div>
+          </div>
+
+          <!-- 제 1 장: 오프닝 프롤로그 -->
+          <div class="opening-slide active" data-slide="0">
+            <div class="op-kicker">제 1 장 · 밤숲의 전각</div>
+            <h2 class="op-title">저주받은 채를 정화하고, 사로잡힌 영혼을 성불시켜라</h2>
+            <div class="op-prologue">
+              <p>붉은 보름달이 뜬 깊은 밤, 산속의 오래된 전각들마다 거대한 악령이 깃들었다.</p>
+              <p>악령은 건물 그 자체를 몸으로 삼고, 갇혀 있던 사람들을 <strong class="crimson-text">인질</strong>로 조종하며 퇴마사를 덮쳐 온다.</p>
+              <p>당신에게 주어진 시간은 <strong class="gold-text">총 5분</strong>, 그리고 한 채당 <strong class="gold-text">단 45초</strong>.</p>
+              <p>인질을 해치지 않고 성불시키며, 제한 시간 안에 최대한 많은 채를 정화하라.</p>
+            </div>
+            <div class="op-story-badges">
+              <span class="op-badge">⏱ 총 5분 · 채당 45초 스피드 타임어택</span>
+              <span class="op-badge">🚫 부활 외 체력 회복 불가(노힐)</span>
+              <span class="op-badge">🔥 끝까지 추격하는 집요한 인질 AI</span>
+            </div>
+          </div>
+
+          <!-- 제 2 장: 핵심 퇴마 수칙 3가지 -->
+          <div class="opening-slide" data-slide="1">
+            <div class="op-kicker">제 2 장 · 핵심 퇴마 수칙</div>
+            <h2 class="op-title">생존과 고속 정화를 위한 3가지 절대 원칙</h2>
+            <div class="op-cards-3">
+              <div class="op-card">
+                <div class="op-card-num">수칙 01</div>
+                <h3 class="gold-text">건물 자체가 악령이다</h3>
+                <p>인질이 <strong>4명 이상</strong> 쌓이면 초과 1명당 <strong>악령핵 피해가 -5%(최대 -35%)</strong> 감소합니다! <strong>성불부적</strong>으로 성불시키면 정화 시간이 <strong>+2초 연장</strong>됩니다.</p>
+              </div>
+              <div class="op-card">
+                <div class="op-card-num">수칙 02</div>
+                <h3 class="crimson-text">인질 오폭 금지 · 업보(k!)</h3>
+                <p>무기로 인질을 소멸시키면 악령 체력이 <strong>×3 → ×6 → ×18 → ×72배</strong> 폭증하고 <strong>즉시 인질 2명이 증원</strong>됩니다! 부적으로 성불시켜 영혼석을 얻으세요.</p>
+              </div>
+              <div class="op-card">
+                <div class="op-card-num">수칙 03</div>
+                <h3 class="jade-text">노힐 &amp; 사망 성장 루프</h3>
+                <p>체력 회복은 <strong>부활 시에만</strong> 가능합니다. 쓰러지거나 45초 초과 시 <strong>영혼상점(1석~)</strong>에서 영구 강화 후 즉시 재돌입하며 <strong>성장속도가 가속</strong>됩니다.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 제 3 장: 조작 & 실전 팁 -->
+          <div class="opening-slide" data-slide="2">
+            <div class="op-kicker">제 3 장 · 조작법 &amp; 실전 비결</div>
+            <h2 class="op-title">전술기와 유물을 조합해 45초의 벽을 돌파하라</h2>
+            <div class="op-controls-grid">
+              <div class="op-ctrl-box">
+                <div class="op-ctrl-title">기본 &amp; 전술 조작 (PC / 모바일)</div>
+                <ul class="op-ctrl-list">
+                  <li><span class="keycap">WASD</span> 이동 · <span class="keycap">좌클릭</span> 무기 공격 · <span class="keycap">R</span> 포수 수동/완벽 장전</li>
+                  <li><span class="keycap">우클 / E</span> 성불부적 투척 (적중 시 즉시 성불 + 영혼석)</li>
+                  <li><span class="keycap">스페이스</span> 회피 (위협 스치면 <strong>간발의 회피</strong> 쿨 단축!)</li>
+                  <li><span class="keycap">F</span> <strong>전술기(피해 0)</strong> — 무사 밀침·기절 / 포수 짚인형 유인</li>
+                  <li><span class="keycap">Q</span> 영혼석 비기 · <span class="keycap">C</span> 전략 소모품 (호신부·연막부 등)</li>
+                </ul>
+              </div>
+              <div class="op-ctrl-box">
+                <div class="op-ctrl-title">고수들의 실전 비결</div>
+                <ul class="op-ctrl-list">
+                  <li><strong>대시 입장 보너스:</strong> 노지에서 <strong>대시 상태로 정문에 돌입</strong>하면 쿨타임 초기화 + <strong>3초 선공의 기세(이속 +20%)</strong> 발동!</li>
+                  <li><strong>외곽 봉인 궤짝:</strong> 매 채 실내 <strong>완전 랜덤 위치</strong>에 숨겨진 목궤짝을 찾아 전략 소모품을 얻으세요.</li>
+                  <li><strong>정화 3택 1 전리품:</strong> 채를 정화할 때마다 <strong>풍수 약도(미니맵 개방)</strong> 등 유물과 공용 패시브를 고르며, 사망 후에도 5분 끝까지 유지됩니다.</li>
+                  <li><strong>🌐 LAN 멀티(최대 5인 · 파계승):</strong> 방장 PC에서 <code>멀티실행.bat</code> 실행 후 같은 Wi-Fi 기기로 접속하세요. <strong class="cyan-text">모바일 접속이 안 되면 브라우저 앱의 [근처 기기(로컬 네트워크)] 권한을 허용</strong>해 주세요!</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="opening-footer">
+            <button id="btn-opening-prev" class="sub-action-btn" disabled>← 이전</button>
+            <div class="opening-dots" id="opening-dots">
+              <span class="op-dot active" data-dot="0"></span>
+              <span class="op-dot" data-dot="1"></span>
+              <span class="op-dot" data-dot="2"></span>
+            </div>
+            <button id="btn-opening-next" class="primary-start-btn">다음 장으로 →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 시작 화면 (라이브 노지 악령 건물 디오라마 배경 위 2단 구성) -->
+      <section id="screen-title" class="overlay-screen">
+        <div class="title-layout">
+          <div class="title-left">
+            <div class="title-emblem">근대 동양 퇴마 활극 · v2.7 PC/모바일 공용 PWA · 인터넷 P2P/LAN 멀티 · 게임패드 완벽 지원</div>
+            <h1 class="game-logo">성불시켜드립니다</h1>
+            <p class="game-sub">
+              노지에 서 있는 저주받은 악령 건물로 직접 걸어 들어가,<br />
+              인질을 피하고 유인하며 5분 안에 최대한 많은 채를 정화하라.
+            </p>
+            <div class="rules-card">
+              <div class="rules-title">퇴마 수칙 (필독)</div>
+              <ul>
+                <li><strong>총 5분 · 채당 45초:</strong> 45초 초과 시 즉시 사망! 인질 4명↑부터 초과 1명당 핵심 피해 <strong>-5%</strong>, 부적 성불 시 <strong>+2초 연장</strong>.</li>
+                <li><strong>강화 업보 &amp; 증원:</strong> 인질 오폭 소멸 시 체력 <strong>×3→×6→×18배</strong> 폭증 + <strong>즉시 2명 증원</strong>! 부적·전술기(<b>F</b>) 필수.</li>
+                <li><strong>노힐 &amp; 성장 루프:</strong> 부활 외 회복 없음 · 정화 <strong>3택 1 유물(풍수 약도 등)/패시브</strong> · 대시 입장 시 3초 가속.</li>
+              </ul>
+            </div>
+            <div class="controls-hint">
+              <span><b>컴퓨터:</b> WASD 이동 · 좌클 공격 · 우클/E 부적 · 스페이스 회피 · <b>F</b> 전술기 · <b>Q</b> 비기 · <b>C</b> 소모품 · <b>R</b> 장전</span>
+              <span><b>모바일 · 게임패드:</b> 터치 패드 또는 블루투스/USB 패드(L이동 · R조준 · RT공격 · LT부적 · LB/A회피 · RB/X전술 · Y비기 · B장전)</span>
+            </div>
+            <div class="title-records-card">
+              <strong>🏆 최고 퇴마 기록</strong><span id="title-records-text">아직 출정 기록이 없습니다.</span>
+            </div>
+          </div>
+
+          <div class="title-right">
+            <div class="setup-card">
+              <div class="setup-section">
+                <div class="setup-label">1. 퇴마사 선택</div>
+                <div class="class-grid">
+                  <button class="select-card active" data-class="warrior">
+                    <canvas class="preview-sprite" data-preview="warrior" width="48" height="48"></canvas>
+                    <div class="card-meta">
+                      <strong>무사 (여 · 20대)</strong>
+                      <small>검은 한복·단발 · 한국의 도</small>
+                      <span class="tag-line">F 칼등 쳐내기 · 특성: 검심(5타 치명)</span>
+                    </div>
+                  </button>
+                  <button class="select-card" data-class="gunner">
+                    <canvas class="preview-sprite" data-preview="gunner" width="48" height="48"></canvas>
+                    <div class="card-meta">
+                      <strong>포수 (남 · 40대)</strong>
+                      <small>검은 한복·긴머리 · 개조 권총</small>
+                      <span class="tag-line">F 짚인형 투척 · 특성: 퇴마 은탄(관통)</span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div class="setup-section">
+                <div class="setup-label">2. 출정 난이도</div>
+                <div class="diff-select-grid">
+                  <button class="diff-btn active" data-diff="normal">
+                    <strong>보통 (표준 기준선)</strong>
+                    <small>채당 45초 · 공적 ×1.0 · 표준 밸런스</small>
+                  </button>
+                  <button id="btn-diff-hard" class="diff-btn locked" data-diff="hard">
+                    <strong>🔒 어려움 (3채 정화 해금)</strong>
+                    <small>채당 40초 · 강화 인질↑ · 공적 ×1.5</small>
+                  </button>
+                </div>
+              </div>
+
+              <div class="setup-section">
+                <div class="setup-label">3. 출정 인원수 (인원 비례 건물 크기 · 기둥 · 체력 확장)</div>
+                <div class="party-grid">
+                  <button class="party-btn active" data-party="1">1인 (×1)</button>
+                  <button class="party-btn" data-party="2">2인 (×2)</button>
+                  <button class="party-btn" data-party="3">3인 (×3)</button>
+                  <button class="party-btn" data-party="4">4인 (×4)</button>
+                  <button class="party-btn" data-party="5">5인 (×5)</button>
+                </div>
+                <div id="party-preview-text" class="party-preview">단층 폐가 (1520×960 · 기둥 4개) · 1채 체력 760 · 인질 16명(동시 6)</div>
+              </div>
+
+              <div class="setup-section">
+                <div class="setup-label">출정 변칙 룰 (선택)</div>
+                <div class="title-mutator-row">
+                  <button class="mut-btn active" data-mut="none">기본 출정</button>
+                  <button class="mut-btn" data-mut="charm2">부적 +2장</button>
+                  <button class="mut-btn" data-mut="soul3">영혼석 +3</button>
+                  <button class="mut-btn" data-mut="glass">질풍 유리대포</button>
+                </div>
+              </div>
+
+              <div class="setup-section">
+                <div class="setup-label">4. 수호 신수 배치 (0~3마리 자유 선택)</div>
+                <div class="beast-select-grid">
+                  <button class="beast-toggle active" data-beast="suzaku">
+                    <canvas class="preview-sprite" data-preview="suzaku" width="36" height="36"></canvas>
+                    <div><strong>주작</strong><small>무작위 인질 성불</small></div>
+                  </button>
+                  <button class="beast-toggle" data-beast="genbu">
+                    <canvas class="preview-sprite" data-preview="genbu" width="36" height="36"></canvas>
+                    <div><strong>현무</strong><small>4초 무적 수호진</small></div>
+                  </button>
+                  <button class="beast-toggle" data-beast="seiryu">
+                    <canvas class="preview-sprite" data-preview="seiryu" width="36" height="36"></canvas>
+                    <div><strong>청룡</strong><small>6초 시계 정지</small></div>
+                  </button>
+                </div>
+              </div>
+
+              <div class="start-actions">
+                <button id="btn-start-game" class="primary-start-btn">노지로 출정 개시</button>
+                <button id="btn-open-lobby" class="sub-action-btn multi-btn">🌐 멀티 (2~5인)</button>
+                <button id="btn-pwa-install" class="sub-action-btn pwa-btn hidden" title="홈 화면에 앱으로 설치">📲 앱 설치</button>
+                <button id="btn-open-codex" class="sub-action-btn">📜 도감</button>
+                <button id="btn-open-hof" class="sub-action-btn">🏆 랭킹</button>
+                <button id="btn-open-settings" class="sub-action-btn">⚙ 설정</button>
+                <button id="btn-open-guide" class="sub-action-btn">📖 가이드</button>
+                <button id="btn-title-fullscreen" class="sub-action-btn" title="전체화면">⛶</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 사망 전용 팝업 영혼상점 (열려 있어도 10분 시계 계속 흐름!) -->
+      <section id="modal-shop" class="modal-backdrop hidden">
+        <div class="scroll-modal shop-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="shop-title" class="modal-title crimson-text">혼백이 흩어졌습니다 — 영혼상점</h2>
+              <p class="modal-desc">재출격 시 <strong>제 1 채 · 1단</strong>부터 체력 100%로 시작하며 성장속도가 빨라집니다. <strong class="gold-text">(시계 계속 진행!)</strong></p>
+            </div>
+            <div class="shop-meta">
+              <div id="shop-growth-pill" class="shop-growth-pill">성장 ×1.5</div>
+              <div class="shop-timer-pill">남은 시간 <strong id="shop-timer">05:00.0</strong></div>
+              <div class="shop-soul-pill">영혼석 <strong id="shop-souls" class="cyan-text">0</strong></div>
+            </div>
+          </div>
+          <div id="shop-stat-preview" class="shop-stat-preview">재출격(1단) 예상 능력치 계산 중...</div>
+          <div id="shop-grid" class="shop-grid"></div>
+          <div class="shop-equip-title">직업 전용 장비 (25석 구매 · 직접 강화 +1강 10 / +2강 18 / +3강 28 / +4강 40 / +5강 55석!)</div>
+          <div id="shop-equip-grid" class="shop-equip-grid"></div>
+          <div class="modal-footer">
+            <button id="btn-shop-home" class="sub-action-btn">시작화면</button>
+            <button id="btn-shop-respawn" class="primary-start-btn">[엔터] 제 1 채 · 1단으로 즉시 재출격</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 건물 1채 정화 완료 순우리말 결과표 -->
+      <section id="modal-briefing" class="modal-backdrop hidden">
+        <div class="scroll-modal briefing-modal">
+          <div class="modal-header">
+            <h2 id="briefing-title" class="modal-title gold-text">제 1 채 정화 완료</h2>
+            <span id="briefing-badge" class="diff-badge">정화 성공</span>
+          </div>
+          <div class="briefing-hero">
+            <div class="hero-stat">
+              <span>이번 채 공적</span>
+              <strong id="br-stage-score" class="gold-text">0</strong>
+            </div>
+            <div class="hero-stat">
+              <span>정화 소요 시간</span>
+              <strong id="br-clear-time">00:00.0</strong>
+            </div>
+            <div class="hero-stat">
+              <span>누적 공적</span>
+              <strong id="br-total-score" class="cyan-text">0</strong>
+            </div>
+          </div>
+          <div class="briefing-grid">
+            <div class="br-item"><span>악령 건물에 가한 피해</span><strong id="br-dmg-dealt">0</strong></div>
+            <div class="br-item"><span>입은 피해</span><strong id="br-dmg-taken">0</strong></div>
+            <div class="br-item"><span>성불시킨 인질</span><strong id="br-exorcised">0명</strong></div>
+            <div class="br-item"><span>이번 채 업보</span><strong id="br-deaths">업보 0회</strong></div>
+          </div>
+          <div id="br-hp-carry" class="hp-carry-note">남은 체력이 회복 없이 다음 채로 이어집니다.</div>
+          <div class="reward-section">
+            <div class="reward-title">
+              <span>정화 전리품 선택 (역할별 3택 1 — 5분 유지)</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="muted">클릭 또는 [1][2][3]</span>
+                <button id="btn-reward-reroll" class="top-btn reward-reroll-btn">🎲 새로고침 (-1석) [R]</button>
+              </div>
+            </div>
+            <div id="reward-grid" class="reward-grid"></div>
+          </div>
+          <div class="modal-footer">
+            <button id="btn-briefing-home" class="sub-action-btn">시작화면</button>
+            <button id="btn-briefing-next" class="primary-start-btn">제 2 채 앞 노지로 이동 [엔터]</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 일시정지 메뉴 -->
+      <section id="modal-pause" class="modal-backdrop hidden">
+        <div class="scroll-modal pause-modal">
+          <h2 class="modal-title gold-text">잠시 숨 고르기</h2>
+          <p class="modal-desc">일시정지 상태에서는 시계가 잠시 멈춥니다.</p>
+          <div id="pause-summary" class="pause-summary"></div>
+          <div class="pause-actions">
+            <button id="btn-resume" class="primary-start-btn">전투 재개 [일시정지 해제]</button>
+            <button id="btn-pause-vpad" class="sub-action-btn">가상 패드 켜기/끄기</button>
+            <button id="btn-pause-sound" class="sub-action-btn">효과음 켜기/끄기</button>
+            <button id="btn-pause-bgm" class="sub-action-btn">배경음악 켜기/끄기</button>
+            <button id="btn-pause-settings" class="sub-action-btn">⚙ 설정 · 데이터 백업/복원</button>
+            <button id="btn-pause-restart" class="sub-action-btn">처음부터 다시 출정</button>
+            <button id="btn-pause-log" class="sub-action-btn">📄 오류·상태 기록 저장 (.txt)</button>
+            <button id="btn-pause-home" class="sub-action-btn danger-btn">시작화면으로</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10분 타임어택 최종 결과 -->
+      <section id="modal-gameover" class="modal-backdrop hidden">
+        <div class="scroll-modal briefing-modal">
+          <h2 id="go-title" class="modal-title gold-text">5분 퇴마 작전 종료</h2>
+          <p id="go-subtitle" class="modal-desc">제한 시간 동안 정화한 기록을 집계했습니다.</p>
+          <div class="briefing-hero">
+            <div class="hero-stat"><span>총 누적 공적</span><strong id="go-score" class="gold-text">0</strong></div>
+            <div class="hero-stat"><span>정화 완료 건물</span><strong id="go-cleared" class="jade-text">0채 정화</strong></div>
+            <div class="hero-stat"><span>최고 도달</span><strong id="go-stage" class="cyan-text">제 1 채</strong></div>
+          </div>
+          <div class="briefing-grid">
+            <div class="br-item"><span>악령에 가한 총 피해</span><strong id="go-dmg-dealt">0</strong></div>
+            <div class="br-item"><span>입은 총 피해</span><strong id="go-dmg-taken">0</strong></div>
+            <div class="br-item"><span>총 성불시킨 인질</span><strong id="go-exorcised">0명</strong></div>
+            <div class="br-item"><span>총 쓰러진 횟수</span><strong id="go-deaths">0회</strong></div>
+          </div>
+          <div id="go-build-summary" class="build-summary-box"></div>
+          <div id="go-class-records" class="class-records-row"></div>
+          <div id="go-arcade-entry" class="arcade-entry-box hidden">
+            <label for="arcade-name-input">🏆 명예의 전당 등록!</label>
+            <input id="arcade-name-input" class="arcade-name-input" type="text" maxlength="10" placeholder="이름 또는 이니셜 (최대 10자)" />
+            <button id="btn-save-hof" class="primary-start-btn" style="flex:0 0 auto; padding:7px 14px; font-size:13px;">등록</button>
+          </div>
+          <div class="modal-footer">
+            <button id="btn-go-hof" class="sub-action-btn">🏆 명예의 전당</button>
+            <button id="btn-go-home" class="sub-action-btn">시작화면</button>
+            <button id="btn-go-retry" class="primary-start-btn">다시 출정하기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 퇴마 도감 (인질 11종 · 유물/패시브 16종 · 칭호 8종) -->
+      <section id="modal-codex" class="modal-backdrop hidden">
+        <div class="scroll-modal codex-modal">
+          <div class="modal-header">
+            <div>
+              <h2 class="modal-title gold-text">📜 퇴마 도감</h2>
+              <p class="modal-desc">성불시킨 인질, 획득한 유물·각성 패시브, 달성 칭호가 영구 기록됩니다.</p>
+            </div>
+            <span id="codex-progress-pill" class="diff-badge">수집률 0%</span>
+          </div>
+          <div class="codex-tabs">
+            <button class="codex-tab active" data-tab="hostages">인질 도감 (11종)</button>
+            <button class="codex-tab" data-tab="equips">장비 도감 (6종)</button>
+            <button class="codex-tab" data-tab="gear">유물·패시브 (18종)</button>
+            <button class="codex-tab" data-tab="titles">칭호 도감 (8종)</button>
+          </div>
+          <div id="codex-grid" class="codex-grid"></div>
+          <div class="modal-footer">
+            <button id="btn-codex-close" class="primary-start-btn" style="flex:0 0 160px;">닫기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 오락실 명예의 전당 (Top 5 랭킹 + 직업별 최고 기록) -->
+      <section id="modal-hof" class="modal-backdrop hidden">
+        <div class="scroll-modal hof-modal">
+          <div class="modal-header">
+            <h2 class="modal-title gold-text">🏆 퇴마 명예의 전당 (TOP 5)</h2>
+            <span class="diff-badge">오락실 기록실</span>
+          </div>
+          <div id="hof-class-records" class="class-records-row"></div>
+          <div id="hof-list" class="hof-list"></div>
+          <div class="modal-footer">
+            <button id="btn-hof-close" class="primary-start-btn" style="flex:0 0 160px;">닫기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 인터페이스 설정 & 데이터 백업/복원 (.json) -->
+      <section id="modal-settings" class="modal-backdrop hidden">
+        <div class="scroll-modal settings-modal">
+          <div class="modal-header">
+            <h2 class="modal-title gold-text">⚙ 인터페이스 설정 · 데이터 백업</h2>
+            <span class="diff-badge">v2.6 통합 관리</span>
+          </div>
+          <div class="settings-grid">
+            <div class="setting-row">
+              <div><strong>동양 5음계 배경음악 (BGM)</strong><small>막판 12초 역전 구간에서 템포가 자동 가속됩니다.</small></div>
+              <button id="btn-set-bgm" class="top-btn active-toggle">켜짐</button>
+            </div>
+            <div class="setting-row">
+              <div><strong>효과음 (SFX)</strong><small>타격·성불·장전·북소리 효과음을 켜거나 끕니다.</small></div>
+              <button id="btn-set-sfx" class="top-btn active-toggle">켜짐</button>
+            </div>
+            <div class="setting-row">
+              <div><strong>모바일 부적 보조 조준</strong><small>자동 조준이 허용된 모드에서만 동작합니다. (보통 난이도는 완전 수동 조준)</small></div>
+              <button id="btn-set-smartaim" class="top-btn active-toggle">켜짐</button>
+            </div>
+            <div class="setting-row">
+              <div><strong>가상 패드 표시</strong><small>PC에서도 모바일 터치 패드를 켜고 끌 수 있습니다.</small></div>
+              <button id="btn-set-vpad" class="top-btn">꺼짐</button>
+            </div>
+            <div class="setting-row">
+              <div><strong>하단 HUD 크기 프리셋</strong><small>표준 독과 시야 극대화 초미니 독을 전환합니다.</small></div>
+              <button id="btn-set-hudmini" class="top-btn">표준 독</button>
+            </div>
+          </div>
+          <div class="setup-label" style="margin-top:4px;">키 조작 프리셋 &amp; 개별 매핑 (클릭 후 키 입력)</div>
+          <div class="preset-row">
+            <button class="preset-btn active" data-preset="arcade">아케이드 기본</button>
+            <button class="preset-btn" data-preset="pinky">새끼손가락 무빙형</button>
+            <button class="preset-btn" data-preset="arrows">방향키·Z/X/C형</button>
+          </div>
+          <div id="keymap-grid" class="keymap-grid"></div>
+          <div class="backup-actions">
+            <button id="btn-export-backup" class="sub-action-btn">💾 기록·설정 백업 (.json)</button>
+            <button id="btn-import-backup" class="sub-action-btn">📂 백업 파일 불러오기</button>
+            <input type="file" id="input-import-json" accept=".json,application/json" class="hidden" />
+          </div>
+          <div class="modal-footer">
+            <button id="btn-settings-close" class="primary-start-btn" style="flex:0 0 160px;">닫기</button>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- 멀티플레이어 대기실 (최대 5인 · 인터넷 P2P + 같은 Wi-Fi LAN) -->
+      <section id="modal-lobby" class="modal-backdrop hidden">
+        <div class="scroll-modal lobby-modal">
+          <div class="modal-header">
+            <div>
+              <h2 class="modal-title gold-text">🌐 멀티플레이어 대기실 (최대 5인)</h2>
+              <p id="lobby-subtitle" class="modal-desc">스마트폰·PC 어디서든 방을 만들고 <strong>4자리 방 코드</strong>로 함께 출정하세요.</p>
+            </div>
+            <span id="lobby-status-pill" class="diff-badge">연결 대기</span>
+          </div>
+
+          <div class="lobby-mode-tabs">
+            <button id="tab-lobby-p2p" class="lobby-mode-tab active" data-lmode="p2p">🌍 인터넷 P2P (폰·PC 방장 · 원격 가능)</button>
+            <button id="tab-lobby-lan" class="lobby-mode-tab" data-lmode="lan">🏠 같은 Wi-Fi LAN (EXE 내장 서버)</button>
+          </div>
+
+          <div class="lobby-nick-row">
+            <label for="lobby-nick" class="muted" style="font-size:12px; white-space:nowrap;">내 닉네임:</label>
+            <input id="lobby-nick" class="arcade-name-input" style="max-width:165px;" type="text" maxlength="10" placeholder="닉네임" value="퇴마사" />
+            <span id="lobby-mode-hint" class="muted" style="font-size:11.5px;">같은 Wi-Fi가 아니어도 LTE/5G로 합류 가능</span>
+          </div>
+
+          <!-- P2P 연결 패널 -->
+          <div id="lobby-p2p-panel" class="lobby-conn-row">
+            <button id="btn-p2p-host" class="primary-start-btn" style="flex:0 0 auto; padding:7px 14px;">👑 방 만들기 (방장)</button>
+            <input id="lobby-room-code" class="arcade-name-input" style="max-width:170px; text-align:center; letter-spacing:2px;" type="text" maxlength="12" placeholder="4자리 코드 입력" />
+            <button id="btn-p2p-join" class="sub-action-btn multi-btn" style="flex:0 0 auto; padding:7px 14px;">코드로 참가</button>
+          </div>
+
+          <!-- LAN 연결 패널 -->
+          <div id="lobby-lan-panel" class="lobby-conn-row hidden">
+            <input id="lobby-ws-url" class="arcade-name-input" type="text" placeholder="ws://192.168.x.x:8765/ws (비우면 자동 감지)" />
+            <button id="btn-lobby-connect" class="primary-start-btn" style="flex:0 0 auto; padding:7px 14px;">접속</button>
+          </div>
+
+          <div id="lobby-share-banner" class="hp-carry-note lobby-share-row hidden">
+            <span id="lobby-share-label">팀원 접속 정보: <strong id="lobby-share-url" class="gold-text"></strong></span>
+            <button id="btn-copy-share" class="top-btn" style="padding:3px 9px; font-size:11px;">📋 복사</button>
+          </div>
+
+          <div id="lobby-lan-tip" class="lobby-perm-tip hidden">
+            📱 <strong>LAN 모바일 접속이 막힐 때:</strong> 스마트폰 <strong>설정 → 앱 → 브라우저 → 권한 → [근처 기기 / 로컬 네트워크] 허용</strong>을 켜세요!
+          </div>
+
+          <div class="lobby-my-row">
+            <span class="muted">내 직업:</span>
+            <button class="top-btn lobby-cls-btn active" data-lclass="warrior">⚔ 무사</button>
+            <button class="top-btn lobby-cls-btn" data-lclass="gunner">🔫 포수</button>
+            <button class="top-btn lobby-cls-btn monk-cls-btn" data-lclass="monk">📿 파계승 <small>(멀티전용)</small></button>
+            <button id="btn-lobby-ready" class="top-btn" style="margin-left:auto;">준비 완료</button>
+          </div>
+          <div id="lobby-cls-desc" class="lobby-cls-desc">⚔ <strong>무사:</strong> 근접 딜러 · [F] 칼등 쳐내기 · [Q] 대성불진</div>
+
+          <div id="lobby-players-list" class="lobby-players-list"></div>
+
+          <div class="modal-footer">
+            <button id="btn-lobby-close" class="sub-action-btn">나가기</button>
+            <button id="btn-lobby-start" class="primary-start-btn" disabled>방장 출정 개시 (1~5인)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 모바일 세로 화면 안내 -->
+      <div id="portrait-guard" class="portrait-guard hidden">
+        <div class="portrait-guard-box">
+          <div class="rotate-icon">📱 ↻</div>
+          <h3>가로 화면을 권장합니다</h3>
+          <p>컴퓨터와 모든 모바일 기종에서 동일한 16:9 시야와 쾌적한 가상 패드를 위해 기기를 가로로 돌려주세요.</p>
+          <div class="guard-btns">
+            <button id="btn-guard-fs" class="primary-start-btn">가로 전체화면 시도</button>
+            <button id="btn-guard-dismiss" class="sub-action-btn">세로로 계속 보기</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <script src="js/error_logger.js?v=2.7.0"></script>
+  <script src="js/config.js?v=2.7.0"></script>
+  <script src="js/assets.js?v=2.7.0"></script>
+  <script src="js/systems.js?v=2.7.0"></script>
+  <script src="js/audio.js?v=2.7.0"></script>
+  <script src="js/camera.js?v=2.7.0"></script>
+  <script src="js/map_builder.js?v=2.7.0"></script>
+  <script src="js/ai.js?v=2.7.0"></script>
+  <script src="js/sprites.js?v=2.7.0"></script>
+  <script src="js/entities.js?v=2.7.0"></script>
+  <script src="js/render.js?v=2.7.0"></script>
+  <script src="js/input.js?v=2.7.0"></script>
+  <script src="js/net.js?v=2.7.0"></script>
+  <script src="js/main.js?v=2.7.0"></script>
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>
