@@ -521,6 +521,13 @@ BES.Entities = (function () {
   // 시각 효과 / 데칼 / 물리 바운스 파편 / 플로팅 텍스트
   // ---------------------------------------------------------
   function addFloatText(state, x, y, text, color, big) {
+    if (state.floatTexts.length >= 24) {
+      let dropIdx = -1;
+      for (let i = 0; i < state.floatTexts.length; i++) {
+        if (!state.floatTexts[i].big) { dropIdx = i; break; }
+      }
+      state.floatTexts.splice(dropIdx >= 0 ? dropIdx : 0, 1);
+    }
     state.floatTexts.push({
       id: ++state.nextEntityId,
       x: x, y: y, vy: big ? -48 : -34,
@@ -530,7 +537,10 @@ BES.Entities = (function () {
   }
 
   function addBurst(state, x, y, color, count) {
-    for (let i = 0; i < count; i++) {
+    const avail = Math.max(0, 90 - state.particles.length);
+    const n = Math.min(count, avail > 0 ? avail : Math.min(count, 4));
+    if (avail === 0 && n > 0 && state.particles.length >= n) state.particles.splice(0, n);
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 40 + Math.random() * 135;
       state.particles.push({
@@ -631,14 +641,45 @@ BES.Entities = (function () {
     const diff = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
     const A = state.building.arena;
     const extraLife = state.player ? (state.player.dropLifetimeAdd || 0) : 0;
+    const nx = clamp(x, A.left + 24, A.right - 24);
+    const ny = clamp(y, A.top + 24, A.bottom - 24);
+    const addVal = Math.max(1, value || 1);
+    const lifeSec = diff.dropLifetime + extraLife;
+
+    // v2.7.7 드랍 자동 합치기 (부적·영혼석 44px 이내 병합 / 다발 시 160px 확장 병합)
+    if (kind === "talisman" || kind === "soul") {
+      const mergeR = state.drops.length >= 36 ? 160 : 44;
+      const mergeR2 = mergeR * mergeR;
+      let best = null;
+      let bestD2 = mergeR2;
+      for (let i = 0; i < state.drops.length; i++) {
+        const dr = state.drops[i];
+        if (dr.kind !== kind) continue;
+        const dx = dr.x - nx, dy = dr.y - ny;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= bestD2) {
+          bestD2 = d2;
+          best = dr;
+        }
+      }
+      if (best) {
+        best.value = (best.value || 1) + addVal;
+        best.life = Math.max(best.life, lifeSec);
+        best.maxLife = Math.max(best.maxLife, lifeSec);
+        best.mergePop = 0.24;
+        return;
+      }
+    }
+
     state.drops.push({
       kind: kind,
-      x: clamp(x, A.left + 24, A.right - 24),
-      y: clamp(y, A.top + 24, A.bottom - 24),
-      value: value || 1,
-      life: diff.dropLifetime + extraLife,
-      maxLife: diff.dropLifetime + extraLife,
-      bob: Math.random() * Math.PI * 2
+      x: nx,
+      y: ny,
+      value: addVal,
+      life: lifeSec,
+      maxLife: lifeSec,
+      bob: Math.random() * Math.PI * 2,
+      mergePop: 0
     });
   }
 
@@ -818,11 +859,12 @@ BES.Entities = (function () {
     if (!b || !slot) return null;
     const A = b.arena;
     const spec = C.HOSTAGE_TYPES[slot.typeId] || C.HOSTAGE_TYPES.dog1;
-    // v2.7.5 스테이지 비례 성장 보정 (체력/공격력 단계 상승 · 이속은 +15% 상한으로 피로감 억제)
+    // v2.7.7 스테이지 비례 성장 보정 (개/새 기본속도 상향 + 채당 +4% 성장 · 개 310 / 새 350 상한)
     const stIdx = Math.max(0, (b.stageNum || 2) - 2);
     const scaledHp = Math.round(spec.hp * (1 + stIdx * 0.16));
     const scaledAtk = Math.round(spec.atk * (1 + stIdx * 0.12));
-    const scaledSpd = Math.round(spec.spd * Math.min(1.15, 1 + stIdx * 0.03));
+    const spdCap = spec.id === "bird1" ? 350 : 310;
+    const scaledSpd = Math.min(spdCap, Math.round(spec.spd * (1 + stIdx * 0.04)));
 
     let sx = b.cx, sy = b.cy;
     for (let tries = 0; tries < 24; tries++) {
@@ -2627,6 +2669,12 @@ BES.Entities = (function () {
         if (state.dmgIndicators[i].life <= 0) state.dmgIndicators.splice(i, 1);
       }
     }
+    // v2.7.7 후반 폭딜 프레임 방어용 시각 이펙트 상한선(Cap)
+    if (state.particles.length > 90) state.particles.splice(0, state.particles.length - 90);
+    if (state.rings.length > 18) state.rings.splice(0, state.rings.length - 18);
+    if (state.floatTexts.length > 24) state.floatTexts.splice(0, state.floatTexts.length - 24);
+    if (state.critSparks.length > 20) state.critSparks.splice(0, state.critSparks.length - 20);
+    if (state.afterimages.length > 18) state.afterimages.splice(0, state.afterimages.length - 18);
   }
 
   // ---------------------------------------------------------
@@ -3985,6 +4033,7 @@ BES.Entities = (function () {
       const dr = state.drops[i];
       dr.life -= dt;
       dr.bob += dt * 5;
+      if (dr.mergePop > 0) dr.mergePop = Math.max(0, dr.mergePop - dt);
       if (dr.life <= 0) { addBurst(state, dr.x, dr.y, "#888", 4); state.drops.splice(i, 1); continue; }
       const d = dist(dr.x, dr.y, p.x, p.y);
       if (d < pullR) {

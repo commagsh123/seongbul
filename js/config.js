@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.7.6",
+  VERSION: "v2.7.7",
   HOF_API_URL: "https://script.google.com/macros/s/AKfycbwJPdiIrBcrIhonvC-tWl7lHRoRn_NgMvXBKR7CjnHwL2SZVmUdyXi5OAsVNI85TPGj/exec",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
@@ -212,7 +212,7 @@ BES.CONFIG = {
   TIME_LIMIT: 300.0,       // 전체 런 제한시간: 5분 (스피드 아케이드)
   STAGE_TIME_LIMIT: 45.0,  // 각 채 정화 제한시간: 45초 (초과 시 즉시 사망!)
   URGENT_STAGE_SEC: 12.0,  // 막판 12초 역전 보정 구간
-  MAX_DECALS: 220,
+  MAX_DECALS: 70,
   MAX_PARTY_SLOTS: 5,
   MAX_RELIC_SLOTS: 4,
   MAX_PASSIVE_SLOTS: 3,
@@ -1014,7 +1014,7 @@ BES.CONFIG = {
     },
     dog1: {
       id: "dog1", name: "저주받은 개", role: "melee", tier: 2,
-      hp: 76, atk: 8, def: 0, spd: 178, aspd: 1.20, reach: 26,
+      hp: 76, atk: 8, def: 0, spd: 205, aspd: 1.20, reach: 26,
       hasWeapon: false, hasArmor: false, hasJar: false,
       isAnimal: true, immunePhysical: true,
       breakMode: null, score: 160, exp: 24, soulValue: 2, color: "#c984ff",
@@ -1022,7 +1022,7 @@ BES.CONFIG = {
     },
     bird1: {
       id: "bird1", name: "저주받은 새", role: "melee", tier: 2,
-      hp: 16, atk: 7, def: 0, spd: 215, aspd: 1.25, reach: 24,
+      hp: 16, atk: 7, def: 0, spd: 245, aspd: 1.25, reach: 24,
       hasWeapon: false, hasArmor: false, hasJar: false,
       isAnimal: true, immunePhysical: true,
       breakMode: null, score: 170, exp: 26, soulValue: 2, color: "#8ae8ff",

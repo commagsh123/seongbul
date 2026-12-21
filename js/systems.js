@@ -274,9 +274,9 @@ BES.Systems = (function () {
       ? "fengshui_map" : null;
 
     const fallbacks = [
-      { kind: "bonus_tal", id: "bonus_tal", slotLabel: "화력·보급", name: "성불부적 다발", icon: "符", color: "#ffe26a", badge: "즉시 보급", shortDesc: "성불부적 +4장 획득", upgradeDesc: "", desc: "즉시 성불부적 4장을 보충합니다." },
-      { kind: "bonus_soul", id: "bonus_soul", slotLabel: "기동·보급", name: "영혼석 주머니", icon: "石", color: "#67d6ff", badge: "즉시 보급", shortDesc: "영혼석 +4개 획득", upgradeDesc: "", desc: "즉시 영혼석 4개를 획득합니다." },
-      { kind: "bonus_item", id: "bonus_item", slotLabel: "특수·보급", name: "호신부 지급", icon: "護", color: "#59d99b", badge: "소모품", shortDesc: "소모품 [호신부] 장착", upgradeDesc: "", desc: "피격 1회 무효화 소모품 호신부를 장착합니다." }
+      { kind: "bonus_tal", id: "bonus_tal", slotLabel: "화력·보급", name: "성불부적 다발", icon: "📜부적", color: "#ffe26a", badge: "즉시 보급", shortDesc: "성불부적 +4장 획득", upgradeDesc: "", desc: "즉시 성불부적 4장을 보충합니다." },
+      { kind: "bonus_soul", id: "bonus_soul", slotLabel: "기동·보급", name: "영혼석 주머니", icon: "💎영석", color: "#67d6ff", badge: "즉시 보급", shortDesc: "영혼석 +4개 획득", upgradeDesc: "", desc: "즉시 영혼석 4개를 획득합니다." },
+      { kind: "bonus_item", id: "bonus_item", slotLabel: "특수·보급", name: "호신부 지급", icon: "🛡호신부", color: "#59d99b", badge: "소모품", shortDesc: "소모품 [호신부] 장착", upgradeDesc: "", desc: "피격 1회 무효화 소모품 호신부를 장착합니다." }
     ];
 
     const s1 = pickFromRole("offense", null, "화력 · 공격") || fallbacks[0];

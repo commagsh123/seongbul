@@ -902,9 +902,34 @@ BES.Render = (function () {
     }
   }
 
-  function drawDecals(g, decals) {
+  // v2.7.7 고성능 렌더링: 사전 베이킹 발광 스프라이트 캐시 & 카메라 뷰포트 컬링
+  const glowSpriteCache = {};
+  function getGlowSprite(key, innerRgba, midRgba) {
+    if (glowSpriteCache[key]) return glowSpriteCache[key];
+    const sz = 64;
+    const cv = document.createElement("canvas");
+    cv.width = sz;
+    cv.height = sz;
+    const cg = cv.getContext("2d");
+    const grd = cg.createRadialGradient(sz / 2, sz / 2, 2, sz / 2, sz / 2, sz / 2);
+    grd.addColorStop(0, innerRgba);
+    if (midRgba) grd.addColorStop(0.55, midRgba);
+    grd.addColorStop(1, "rgba(0, 0, 0, 0)");
+    cg.fillStyle = grd;
+    cg.fillRect(0, 0, sz, sz);
+    glowSpriteCache[key] = cv;
+    return cv;
+  }
+
+  function isInView(x, y, pad, cam) {
+    if (!cam) return true;
+    return x >= cam.x - pad && x <= cam.x + C.WIDTH + pad && y >= cam.y - pad && y <= cam.y + C.HEIGHT + pad;
+  }
+
+  function drawDecals(g, decals, cam) {
     for (let i = 0; i < decals.length; i++) {
       const d = decals[i];
+      if (!isInView(d.x, d.y, 24, cam)) continue;
       const alpha = Math.max(0, 1 - d.age / d.maxAge) * 0.76;
       g.save();
       g.globalAlpha = alpha;
@@ -982,28 +1007,32 @@ BES.Render = (function () {
     g.fillText(cfg.name, b.x, b.y + 33);
   }
 
-  function drawDrops(g, drops, time) {
+  function drawDrops(g, drops, time, cam) {
+    if (!drops || drops.length === 0) return;
+    const blinkHide = Math.floor(time * 14) % 2 === 0;
+    const prevFont = g.font;
+    const prevAlign = g.textAlign;
     for (let i = 0; i < drops.length; i++) {
       const dr = drops[i];
-      if (dr.life <= 3.0 && Math.floor(time * 14) % 2 === 0) continue;
-      const by = Math.sin(dr.bob) * 3;
-      const ratio = dr.life / dr.maxLife;
+      if (dr.life <= 3.0 && blinkHide) continue;
+      if (!isInView(dr.x, dr.y, 52, cam)) continue;
+      const popLift = dr.mergePop > 0 ? Math.sin((dr.mergePop / 0.24) * Math.PI) * 5 : 0;
+      const by = Math.sin(dr.bob) * 3 - popLift;
+      const ratio = Math.max(0, dr.life / (dr.maxLife || 1));
 
       g.fillStyle = "rgba(0,0,0,0.4)";
       g.beginPath();
       g.ellipse(dr.x, dr.y + 10, 10, 4, 0, 0, Math.PI * 2);
       g.fill();
 
-      g.save();
       g.strokeStyle = dr.life <= 3.0 ? "#ff5252" : (dr.kind === "talisman" ? "rgba(255, 226, 106, 0.82)" : "rgba(103, 214, 255, 0.82)");
       g.lineWidth = 2;
       g.beginPath();
-      g.arc(dr.x, dr.y + 2, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, ratio));
+      g.arc(dr.x, dr.y + 2, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
       g.stroke();
-      g.restore();
 
       if (dr.kind === "equip_weapon" || dr.kind === "equip_shield") {
-        // v2.2 무기/방패 드랍 전용 황금 빛기둥 + 회전 오라 + 64px HD 아이콘!
+        // v2.2 무기/방패 드랍 전용 황금 빛기둥 + 사전 베이킹 오라 + 64px HD 아이콘
         g.save();
         const beamG = g.createLinearGradient(dr.x, dr.y - 110, dr.x, dr.y + 12);
         beamG.addColorStop(0, "rgba(255, 226, 106, 0)");
@@ -1011,12 +1040,8 @@ BES.Render = (function () {
         beamG.addColorStop(1, "rgba(255, 242, 170, 0.58)");
         g.fillStyle = beamG;
         g.fillRect(dr.x - 16, dr.y - 110, 32, 122);
-        const aura = g.createRadialGradient(dr.x, dr.y + by, 4, dr.x, dr.y + by, 34);
-        aura.addColorStop(0, "rgba(255, 236, 140, 0.85)");
-        aura.addColorStop(0.6, "rgba(255, 198, 66, 0.35)");
-        aura.addColorStop(1, "rgba(0,0,0,0)");
-        g.fillStyle = aura;
-        g.beginPath(); g.arc(dr.x, dr.y + by, 34, 0, Math.PI * 2); g.fill();
+        const eqAura = getGlowSprite("equip_gold", "rgba(255, 236, 140, 0.85)", "rgba(255, 198, 66, 0.35)");
+        g.drawImage(eqAura, dr.x - 34, dr.y + by - 34, 68, 68);
 
         const eqImg = BES.Assets && BES.Assets.getImage(dr.imgKey);
         if (eqImg) {
@@ -1060,9 +1085,22 @@ BES.Render = (function () {
         g.fillStyle = "#e0f9ff";
         g.fillRect(dr.x - 2, dr.y - 5 + by, 4, 4);
       }
-    }
-  }
 
+      // v2.7.7 스택 병합 수량 배지 (×2 이상 표시)
+      if ((dr.kind === "talisman" || dr.kind === "soul") && (dr.value || 1) > 1) {
+        const badgeTxt = "×" + dr.value;
+        g.font = "900 11px 'Consolas', 'Malgun Gothic', sans-serif";
+        g.textAlign = "center";
+        g.lineWidth = 3;
+        g.strokeStyle = "#0a0810";
+        g.strokeText(badgeTxt, dr.x + 11, dr.y - 10 + by);
+        g.fillStyle = dr.kind === "talisman" ? "#fff3a6" : "#a8ecff";
+        g.fillText(badgeTxt, dr.x + 11, dr.y - 10 + by);
+      }
+    }
+    g.font = prevFont;
+    g.textAlign = prevAlign;
+  }
   function drawHostageOne(g, h, player) {
     const bob = Math.sin(h.bobPhase) * 2.5;
     const sz = Math.round(36 * h.scale);
@@ -2443,72 +2481,64 @@ BES.Render = (function () {
 
 
   // v2.0 실시간 블룸(발광) & 바닥 반사광 가산 합성 레이어
-  function drawBloomAndLighting(g, state, time) {
+  function drawBloomAndLighting(g, state, time, cam) {
     const b = state.building;
     if (!b) return;
     g.save();
     g.globalCompositeOperation = "lighter";
 
-    // 1) 화톳불 바닥 반사광 (2중 흔들림)
+    // 1) 화톳불 바닥 반사광 (사전 베이킹 스프라이트 + 뷰포트 컬링)
+    const brKey = b.conceptId === "miasma" ? "br_miasma" : (b.conceptId === "frenzy" ? "br_frenzy" : "br_norm");
+    const brSpr = b.conceptId === "miasma"
+      ? getGlowSprite(brKey, "rgba(110, 230, 95, 0.22)")
+      : (b.conceptId === "frenzy"
+        ? getGlowSprite(brKey, "rgba(255, 82, 56, 0.28)")
+        : getGlowSprite(brKey, "rgba(255, 168, 68, 0.25)"));
     for (let i = 0; i < b.braziers.length; i++) {
       const br = b.braziers[i];
+      if (!isInView(br.x, br.y + 4, 130, cam)) continue;
       const fl = 0.90 + Math.sin(time * 11 + i * 2.1) * 0.10;
       const rad = 118 * fl;
-      const grd = g.createRadialGradient(br.x, br.y + 4, 6, br.x, br.y + 4, rad);
-      if (b.conceptId === "miasma") {
-        grd.addColorStop(0, "rgba(110, 230, 95, 0.22)");
-        grd.addColorStop(1, "rgba(40, 110, 45, 0)");
-      } else if (b.conceptId === "frenzy") {
-        grd.addColorStop(0, "rgba(255, 82, 56, 0.28)");
-        grd.addColorStop(1, "rgba(180, 30, 20, 0)");
-      } else {
-        grd.addColorStop(0, "rgba(255, 168, 68, 0.25)");
-        grd.addColorStop(1, "rgba(180, 82, 20, 0)");
-      }
-      g.fillStyle = grd;
-      g.beginPath(); g.arc(br.x, br.y + 4, rad, 0, Math.PI * 2); g.fill();
+      g.drawImage(brSpr, br.x - rad, br.y + 4 - rad, rad * 2, rad * 2);
     }
 
-    // 2) 중앙 악령핵 발광 반사 (개안·페이즈3 강화)
+    // 2) 중앙 악령핵 발광 반사
     const c = b.core;
     const coreRad = (b.eyeState === "open" ? 165 : ((b.corePhase || 1) >= 3 ? 150 : 120)) * (0.94 + Math.sin(time * 7) * 0.06);
-    const cg = g.createRadialGradient(c.cx, c.cy, 10, c.cx, c.cy, coreRad);
-    if (b.eyeState === "open" || b.isolated) {
-      cg.addColorStop(0, "rgba(255, 224, 106, 0.34)");
-      cg.addColorStop(0.55, "rgba(255, 82, 68, 0.14)");
-      cg.addColorStop(1, "rgba(0, 0, 0, 0)");
-    } else {
-      cg.addColorStop(0, "rgba(235, 58, 72, 0.26)");
-      cg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    if (isInView(c.cx, c.cy, coreRad + 20, cam)) {
+      const coreSpr = (b.eyeState === "open" || b.isolated)
+        ? getGlowSprite("core_open", "rgba(255, 224, 106, 0.34)", "rgba(255, 82, 68, 0.14)")
+        : getGlowSprite("core_norm", "rgba(235, 58, 72, 0.26)");
+      g.drawImage(coreSpr, c.cx - coreRad, c.cy - coreRad, coreRad * 2, coreRad * 2);
     }
-    g.fillStyle = cg;
-    g.beginPath(); g.arc(c.cx, c.cy, coreRad, 0, Math.PI * 2); g.fill();
 
-    // 3) 투사체 블룸 (성불부적·퇴마은탄·검기반사·마기탄)
+    // 3) 투사체 블룸 (사전 베이킹 스프라이트 + 뷰포트 컬링)
     for (let i = 0; i < state.projectiles.length; i++) {
       const pr = state.projectiles[i];
-      let col = "rgba(255, 218, 102, 0.36)", r = 24;
-      if (pr.kind === "talisman") { col = "rgba(255, 226, 106, 0.44)"; r = 28; }
-      else if (pr.kind === "reflected") { col = "rgba(124, 242, 200, 0.52)"; r = 34; }
-      else if (pr.kind === "swordWave") { col = "rgba(124, 242, 200, 0.48)"; r = 42; }
-      else if (pr.kind === "bullet") { col = pr.silver ? "rgba(140, 236, 255, 0.48)" : "rgba(255, 224, 130, 0.28)"; r = pr.silver ? 28 : 18; }
-      else { col = "rgba(205, 115, 255, 0.32)"; r = 22; }
-      const pg = g.createRadialGradient(pr.x, pr.y, 2, pr.x, pr.y, r);
-      pg.addColorStop(0, col);
-      pg.addColorStop(1, "rgba(0, 0, 0, 0)");
-      g.fillStyle = pg;
-      g.beginPath(); g.arc(pr.x, pr.y, r, 0, Math.PI * 2); g.fill();
+      if (!isInView(pr.x, pr.y, 48, cam)) continue;
+      let spr, r = 24;
+      if (pr.kind === "talisman") { spr = getGlowSprite("pr_tal", "rgba(255, 226, 106, 0.44)"); r = 28; }
+      else if (pr.kind === "reflected") { spr = getGlowSprite("pr_ref", "rgba(124, 242, 200, 0.52)"); r = 34; }
+      else if (pr.kind === "swordWave") { spr = getGlowSprite("pr_sw", "rgba(124, 242, 200, 0.48)"); r = 42; }
+      else if (pr.kind === "bullet") {
+        spr = pr.silver
+          ? getGlowSprite("pr_silv", "rgba(140, 236, 255, 0.48)")
+          : getGlowSprite("pr_bul", "rgba(255, 224, 130, 0.28)");
+        r = pr.silver ? 28 : 18;
+      } else {
+        spr = getGlowSprite("pr_mag", "rgba(205, 115, 255, 0.32)"); r = 22;
+      }
+      g.drawImage(spr, pr.x - r, pr.y - r, r * 2, r * 2);
     }
 
-    // 4) 바닥 드랍 아이템(부적·영혼석) 바닥 반사광
+    // 4) 바닥 드랍 아이템(부적·영혼석) 반사광 (사전 베이킹 + 뷰포트 컬링)
+    const talGlow = getGlowSprite("dr_tal", "rgba(255, 226, 106, 0.30)");
+    const soulGlow = getGlowSprite("dr_soul", "rgba(103, 214, 255, 0.34)");
     for (let i = 0; i < state.drops.length; i++) {
       const dr = state.drops[i];
-      const r = 26;
-      const dg = g.createRadialGradient(dr.x, dr.y, 2, dr.x, dr.y, r);
-      dg.addColorStop(0, dr.kind === "talisman" ? "rgba(255, 226, 106, 0.30)" : "rgba(103, 214, 255, 0.34)");
-      dg.addColorStop(1, "rgba(0, 0, 0, 0)");
-      g.fillStyle = dg;
-      g.beginPath(); g.arc(dr.x, dr.y, r, 0, Math.PI * 2); g.fill();
+      if (!isInView(dr.x, dr.y, 34, cam)) continue;
+      const r = (dr.value || 1) > 1 ? 30 : 24;
+      g.drawImage(dr.kind === "talisman" ? talGlow : soulGlow, dr.x - r, dr.y - r, r * 2, r * 2);
     }
 
     // 5) 주작·연쇄 광선 글로우
@@ -2522,7 +2552,6 @@ BES.Render = (function () {
 
     g.restore();
   }
-
   // v2.0 6종 전각 테마별 고유 환경 공기감 (한지 조각·향 연기·대나무 잎·저주 불씨·음파 먼지)
   function drawThemeAtmosphere(g, b, time) {
     const A = b.arena;
@@ -2717,13 +2746,13 @@ BES.Render = (function () {
     drawSealCircle(ctx, b, time, state);
 
     // 4. 바닥 데칼 + 속박 주술줄 덫 + 소환진 + 돌진 예고선 + 장판/혈맥 파동 + 부적 조준 표식
-    drawDecals(ctx, state.decals);
+    drawDecals(ctx, state.decals, cam);
     drawBindTraps(ctx, state.bindTraps, time);
     drawSummonPortals(ctx, state.summonPortals, time);
     drawLungeTelegraphs(ctx, state.hostages);
     drawVeinPulses(ctx, state.veinPulses);
     drawHazardsAndProjectiles(ctx, state, time);
-    drawDrops(ctx, state.drops, time);
+    drawDrops(ctx, state.drops, time, cam);
     drawSealBarrierChains(ctx, b, state, time);
     drawHostageDangerRings(ctx, state, time);
     drawTalismanHighlight(ctx, state, time);
@@ -2794,17 +2823,20 @@ BES.Render = (function () {
       ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
       ctx.restore();
     }
-    for (let i = 0; i < state.rings.length; i++) {
-      const rg = state.rings[i];
-      ctx.save();
-      ctx.globalAlpha = rg.life / rg.maxLife;
-      ctx.strokeStyle = rg.color;
+    if (state.rings.length > 0) {
       ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
+      for (let i = 0; i < state.rings.length; i++) {
+        const rg = state.rings[i];
+        if (!isInView(rg.x, rg.y, (rg.r || 40) + 12, cam)) continue;
+        ctx.globalAlpha = Math.max(0, rg.life / (rg.maxLife || 1));
+        ctx.strokeStyle = rg.color;
+        ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
     for (let i = 0; i < state.particles.length; i++) {
       const pt = state.particles[i];
+      if (!isInView(pt.x, pt.y, 18, cam)) continue;
       const a = Math.max(0, pt.life / pt.maxLife);
       if (pt.kind === "smoke") {
         ctx.globalAlpha = a * 0.45;
@@ -2830,7 +2862,7 @@ BES.Render = (function () {
     drawCritSparks(ctx, state.critSparks);
 
     // v2.0 실시간 블룸·바닥 반사광 & 6종 전각 테마 공기감
-    drawBloomAndLighting(ctx, state, time);
+    drawBloomAndLighting(ctx, state, time, cam);
     drawThemeAtmosphere(ctx, b, time);
 
     // v2.0-beta 환경 분위기 레이어: 남쪽 정문 달빛 먼지 + 페이즈 3 천장 붕괴 불똥
@@ -2865,19 +2897,26 @@ BES.Render = (function () {
     }
     ctx.globalAlpha = 1;
 
-    // 플로팅 텍스트
-    for (let i = 0; i < state.floatTexts.length; i++) {
-      const ft = state.floatTexts[i];
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
-      ctx.font = (ft.big ? "900 16px" : "800 13px") + " 'Malgun Gothic', sans-serif";
+    // 플로팅 텍스트 (뷰포트 컬링 + 상태 전환 최소화)
+    if (state.floatTexts.length > 0) {
       ctx.textAlign = "center";
       ctx.strokeStyle = "#0a0810";
       ctx.lineWidth = 4;
-      ctx.strokeText(ft.text, ft.x, ft.y);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
-      ctx.restore();
+      let lastBig = null;
+      for (let i = 0; i < state.floatTexts.length; i++) {
+        const ft = state.floatTexts[i];
+        if (!isInView(ft.x, ft.y, 90, cam)) continue;
+        const isBig = !!ft.big;
+        if (isBig !== lastBig) {
+          ctx.font = (isBig ? "900 16px" : "800 13px") + " 'Malgun Gothic', sans-serif";
+          lastBig = isBig;
+        }
+        ctx.globalAlpha = Math.min(1, (ft.life / (ft.maxLife || 1)) * 1.4);
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.globalAlpha = 1;
     }
 
     ctx.restore(); // 월드 변환 종료 → 스크린 공간 레이어

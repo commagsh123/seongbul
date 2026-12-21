@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ========================================================
-echo   성불시켜드립니다 v2.7.6 단독 .exe 자동 빌더
+echo   성불시켜드립니다 v2.7.7 단독 .exe 자동 빌더
 echo   (pywebview + PyInstaller + LAN 멀티 서버 내장)
 echo ========================================================
 echo.
