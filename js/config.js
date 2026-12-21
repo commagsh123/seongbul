@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.7.3",
+  VERSION: "v2.7.4",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
   "version": "2.4",
@@ -1013,7 +1013,7 @@ BES.CONFIG = {
     },
     dog1: {
       id: "dog1", name: "저주받은 개", role: "melee", tier: 2,
-      hp: 76, atk: 8, def: 0, spd: 228, aspd: 1.25, reach: 26,
+      hp: 76, atk: 8, def: 0, spd: 180, aspd: 1.20, reach: 26,
       hasWeapon: false, hasArmor: false, hasJar: false,
       isAnimal: true, immunePhysical: true,
       breakMode: null, score: 160, exp: 24, soulValue: 2, color: "#c984ff",
@@ -1021,7 +1021,7 @@ BES.CONFIG = {
     },
     bird1: {
       id: "bird1", name: "저주받은 새", role: "melee", tier: 2,
-      hp: 16, atk: 7, def: 0, spd: 268, aspd: 1.35, reach: 24,
+      hp: 16, atk: 7, def: 0, spd: 212, aspd: 1.25, reach: 24,
       hasWeapon: false, hasArmor: false, hasJar: false,
       isAnimal: true, immunePhysical: true,
       breakMode: null, score: 170, exp: 26, soulValue: 2, color: "#8ae8ff",

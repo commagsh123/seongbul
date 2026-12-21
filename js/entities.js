@@ -874,20 +874,23 @@ BES.Entities = (function () {
   function initAnimalSlots(state) {
     const b = state.building;
     if (!b) return;
-    const count = Math.min(5, Math.max(1, b.stageNum || 1));
     b.animalSlots = [];
+    b.animalDelayTimer = 0;
+    b.animalsSpawned = false;
+    // v2.7.4: 1채는 적응 구간, 2채부터 등장 (최대 5마리 · 입장 3.5초 뒤 소환)
+    if ((b.stageNum || 1) < 2) return;
+    const count = Math.min(5, Math.max(1, (b.stageNum || 2) - 1));
     for (let i = 0; i < count; i++) {
       const typeId = (i % 2 === 0) ? (Math.random() < 0.5 ? "dog1" : "bird1") : (b.animalSlots[i - 1].typeId === "dog1" ? "bird1" : "dog1");
-      const slot = {
+      b.animalSlots.push({
         slotId: i + 1,
         typeId: typeId,
         imprintedPid: null,
         imprintedNick: "",
         firstDropDone: false
-      };
-      b.animalSlots.push(slot);
-      spawnAnimalForSlot(state, slot);
+      });
     }
+    b.animalDelayTimer = 3.5;
   }
 
   function checkAllExorcisedBonus(state) {
@@ -1624,10 +1627,14 @@ BES.Entities = (function () {
     if (!cl || !cl.alive) return;
     cl.alive = false;
     BES.Audio.gearBreak();
-    addShake(state, 4);
-    addBurst(state, cl.cx, cl.cy, "#c78cff", 22);
-    state.rings.push({ x: cl.cx, y: cl.cy, r: 10, maxR: 85, color: "#c78cff", life: 0.36, maxLife: 0.36 });
-    addFloatText(state, hx, hy - 18, "환영 소멸!", "#ddb8ff", true);
+    addShake(state, 5.5);
+    if (BES.Audio.glassShatter) BES.Audio.glassShatter();
+    emitNetSfx(state, "glassShatter");
+    addBurst(state, cl.cx, cl.cy, "#d8f6ff", 28);
+    state.rings.push({ x: cl.cx, y: cl.cy, r: 10, maxR: 92, color: "#d8f6ff", life: 0.34, maxLife: 0.34 });
+    spawnDrop(state, "talisman", cl.cx, cl.cy, 1);
+    if (state.player) state.player.entryBoostTimer = Math.max(state.player.entryBoostTimer || 0, 1.5);
+    addFloatText(state, hx, hy - 18, "💎 환영 파쇄! 부적 +1", "#aef0ff", true);
   }
 
   function shuffleMirrorRoom(state) {
@@ -2722,6 +2729,14 @@ BES.Entities = (function () {
 
     if (b.dropCooldown > 0) b.dropCooldown -= dt;
     if (b.core.hitFlash > 0) b.core.hitFlash -= dt;
+    if (b.animalDelayTimer > 0 && !b.animalsSpawned && b.animalSlots && b.animalSlots.length > 0) {
+      b.animalDelayTimer -= dt;
+      if (b.animalDelayTimer <= 0) {
+        b.animalsSpawned = true;
+        for (let ai = 0; ai < b.animalSlots.length; ai++) spawnAnimalForSlot(state, b.animalSlots[ai]);
+        addFloatText(state, b.cx, b.cy - 54, "🐾 저주받은 짐승 출현! (부적·파계승 전용)", "#c984ff", false);
+      }
+    }
     if (b.mirrorShield && b.mirrorShield.hitFlash > 0) b.mirrorShield.hitFlash = Math.max(0, b.mirrorShield.hitFlash - dt);
     if (b.core.eyeHitTimer > 0) b.core.eyeHitTimer -= dt;
     if (b.core.eyeWinceTimer > 0) b.core.eyeWinceTimer -= dt;
@@ -3292,6 +3307,23 @@ BES.Entities = (function () {
           if (impP && !impP.dead) {
             nearP = impP;
             h.imprintedNick = impP.nick || impP.name || h.imprintedNick;
+          }
+        }
+        // v2.7.4 개: 3초마다 0.4초 돌진 + 0.6초 숨 고르기 / 새: 접촉 후 0.75초 뒤로 빠지기
+        if (h.typeId === "dog1") {
+          h.dogCycle = ((h.dogCycle || 0) + dt) % 4.0;
+          if (h.dogCycle >= 3.0 && h.dogCycle < 3.4) h.spd = h.baseSpd * 1.42;
+          else if (h.dogCycle >= 3.4) h.spd = h.baseSpd * 0.38;
+          else h.spd = h.baseSpd;
+        } else if (h.typeId === "bird1") {
+          if (h.retreatTimer > 0) {
+            h.retreatTimer = Math.max(0, h.retreatTimer - dt);
+            const rAng = Math.atan2(h.y - nearP.y, h.x - nearP.x);
+            h.x += Math.cos(rAng) * h.baseSpd * 0.95 * dt;
+            h.y += Math.sin(rAng) * h.baseSpd * 0.95 * dt;
+            h.spd = h.baseSpd * 0.15;
+          } else {
+            h.spd = h.baseSpd;
           }
         }
       }

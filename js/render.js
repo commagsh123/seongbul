@@ -525,36 +525,36 @@ BES.Render = (function () {
 
   function drawMirrorClone(g, cl, time) {
     if (!cl || !cl.alive) return;
-    const jit = Math.sin(time * 28 + cl.cx) * 1.2;
+    // v2.7.4: 진짜 악령핵과 100% 동일한 깔끔한 외형 (보랏빛/떨림 제거)
     g.save();
-    g.globalAlpha = 0.88;
-    const aura = g.createRadialGradient(cl.cx, cl.cy, 10, cl.cx, cl.cy, 88);
-    aura.addColorStop(0, "rgba(186, 82, 235, 0.52)");
+    const pulse = 0.72 + Math.sin(time * 5.2) * 0.16;
+    const aura = g.createRadialGradient(cl.cx, cl.cy, 10, cl.cx, cl.cy, 92);
+    aura.addColorStop(0, "rgba(232, 68, 88, " + (0.52 * pulse) + ")");
     aura.addColorStop(1, "rgba(0, 0, 0, 0)");
     g.fillStyle = aura;
-    g.beginPath(); g.arc(cl.cx, cl.cy, 88, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(cl.cx, cl.cy, 92, 0, Math.PI * 2); g.fill();
 
     g.save();
-    g.translate(cl.cx + jit, cl.cy);
-    g.rotate(-time * 0.55);
-    g.strokeStyle = "rgba(212, 140, 255, 0.62)";
+    g.translate(cl.cx, cl.cy);
+    g.rotate(time * 0.45);
+    g.strokeStyle = "rgba(240, 194, 89, 0.56)";
     g.lineWidth = 2;
     g.setLineDash([8, 6]);
     g.beginPath(); g.arc(0, 0, 60, 0, Math.PI * 2); g.stroke();
     g.setLineDash([]);
     g.restore();
 
-    g.fillStyle = "#26162c";
-    g.fillRect(cl.x - 4 + jit, cl.y - 4, cl.w + 8, cl.h + 8);
-    g.strokeStyle = "#c98cff";
+    g.fillStyle = "#261218";
+    g.fillRect(cl.x - 4, cl.y - 4, cl.w + 8, cl.h + 8);
+    g.strokeStyle = "#f0c259";
     g.lineWidth = 2;
-    g.strokeRect(cl.x - 4 + jit, cl.y - 4, cl.w + 8, cl.h + 8);
-    g.fillStyle = "#912668";
-    g.fillRect(cl.x + 5 + jit, cl.y + 5, cl.w - 10, cl.h - 10);
-    g.fillStyle = "#d9579b";
-    g.fillRect(cl.x + 16 + jit, cl.y + 16, cl.w - 32, cl.h - 32);
-    g.fillStyle = "#f2c2ff";
-    g.fillRect(cl.x + 28 + jit, cl.y + 28, cl.w - 56, cl.h - 56);
+    g.strokeRect(cl.x - 4, cl.y - 4, cl.w + 8, cl.h + 8);
+    g.fillStyle = "#8f1f30";
+    g.fillRect(cl.x + 5, cl.y + 5, cl.w - 10, cl.h - 10);
+    g.fillStyle = "#dc3e4c";
+    g.fillRect(cl.x + 16, cl.y + 16, cl.w - 32, cl.h - 32);
+    g.fillStyle = "#ffe26a";
+    g.fillRect(cl.x + 28, cl.y + 28, cl.w - 56, cl.h - 56);
     g.restore();
   }
 

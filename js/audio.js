@@ -767,6 +767,13 @@ BES.Audio = (function () {
       BES.Assets.decodeAudio(key, c);
       return false;
     },
+    glassShatter: function () {
+      // 거울 환영 파쇄: 경쾌한 유리 와장창 파열음
+      tone(2489.0, 0.08, "triangle", 0.11, 1661.2, 0, 0.72);
+      tone(3135.9, 0.11, "sine", 0.085, 2093.0, 0.025, 0.80);
+      tone(1760.0, 0.14, "square", 0.055, 880.0, 0.05, 0.65);
+      noise(0.16, 0.12, 0, 0.55);
+    },
     mirrorDeflect: function () {
       // 요경(거울) 허상 튕김: 차가운 청동 반사음
       tone(1480, 0.09, "triangle", 0.095, 1975.5, 0, 0.72);
