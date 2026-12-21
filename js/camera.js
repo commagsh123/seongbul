@@ -42,10 +42,68 @@ BES.Camera = (function () {
 
   // 유물 '풍수 약도' 보유 시에만 전장 약도 및 화면 밖 핵심 방향 화살표 개방!
   // 1단: 건물 구조·기둥·핵심·목궤짝·플레이어·방향화살표 / 2단: 인질·드랍 부적·영혼석까지 완벽 표기
+  function drawEntryCoreGuide(g, state, time) {
+    if (!state.coreGuideTimer || state.coreGuideTimer <= 0) return;
+    const b = state.building;
+    const p = state.player;
+    if (!b || !p) return;
+    const fade = Math.min(1, state.coreGuideTimer / 0.45);
+    const sc = worldToScreen(b.core.cx, b.core.cy);
+    const ps = worldToScreen(p.x, p.y);
+    const ang = Math.atan2(sc.y - ps.y, sc.x - ps.x);
+    const distScr = Math.hypot(sc.x - ps.x, sc.y - ps.y);
+    const offScr = (sc.x < 50 || sc.x > cam.viewW - 50 || sc.y < 90 || sc.y > cam.viewH - 75);
+
+    g.save();
+    g.globalAlpha = fade * (0.78 + Math.sin(time * 16) * 0.22);
+    if (offScr) {
+      const cx = cam.viewW / 2, cy = cam.viewH / 2;
+      const eAng = Math.atan2(sc.y - cy, sc.x - cx);
+      const ax = clamp(cx + Math.cos(eAng) * 410, 80, cam.viewW - 80);
+      const ay = clamp(cy + Math.sin(eAng) * 255, 118, cam.viewH - 96);
+      g.save();
+      g.translate(ax, ay);
+      g.rotate(eAng);
+      g.fillStyle = "#ffe26a";
+      g.strokeStyle = "#191008";
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.moveTo(16, 0); g.lineTo(-9, -10); g.lineTo(-4, 0); g.lineTo(-9, 10);
+      g.closePath();
+      g.fill(); g.stroke();
+      g.restore();
+      g.font = "900 12px 'Malgun Gothic', sans-serif";
+      g.textAlign = "center";
+      g.strokeStyle = "#0a0810"; g.lineWidth = 3.5;
+      g.strokeText("악령핵 방향", ax, ay - 16);
+      g.fillStyle = "#ffe26a";
+      g.fillText("악령핵 방향", ax, ay - 16);
+    } else if (distScr > 90) {
+      // 화면 안에 있어도 입장 직후 1.5초간 플레이어 주변에서 핵심 방향 포인터 표시
+      const px = ps.x + Math.cos(ang) * 58;
+      const py = ps.y + Math.sin(ang) * 58;
+      g.save();
+      g.translate(px, py);
+      g.rotate(ang);
+      g.fillStyle = "#ffe26a";
+      g.strokeStyle = "#191008";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(12, 0); g.lineTo(-6, -7); g.lineTo(-3, 0); g.lineTo(-6, 7);
+      g.closePath();
+      g.fill(); g.stroke();
+      g.restore();
+    }
+    g.restore();
+  }
+
   function drawMinimap(g, state, time) {
     if (state.scene !== "indoor" || !state.building || !state.player) return;
     const mapRank = (state.relics && state.relics.fengshui_map) ? state.relics.fengshui_map : 0;
-    if (mapRank <= 0) return;
+    if (mapRank <= 0) {
+      drawEntryCoreGuide(g, state, time);
+      return;
+    }
 
     const b = state.building;
     const p = state.player;

@@ -1169,7 +1169,46 @@ BES.Render = (function () {
         g.fillStyle = h.talismanHp >= 2 ? "#ffe26a" : "#ff9c7a";
         g.fillText(sealTxt, h.x, by - 3);
       }
+      if (h.isAnimal) {
+        g.font = "900 10px 'Malgun Gothic', sans-serif";
+        g.textAlign = "center";
+        g.strokeStyle = "#100814";
+        g.lineWidth = 3;
+        const aTxt = h.imprintedNick ? ("🎯 " + h.imprintedNick) : "🐾 부적·파계승";
+        g.strokeText(aTxt, h.x, by - 3);
+        g.fillStyle = h.color || "#c984ff";
+        g.fillText(aTxt, h.x, by - 3);
+      }
     }
+  }
+
+  function drawQuickPingBubble(g, pl) {
+    if (!pl || !pl.pingText || !(pl.pingTimer > 0)) return;
+    const alpha = Math.min(1, pl.pingTimer / 0.45);
+    const txt = pl.pingText;
+    g.save();
+    g.globalAlpha = alpha;
+    g.font = "900 12px 'Malgun Gothic', sans-serif";
+    const tw = Math.max(66, g.measureText(txt).width + 18);
+    const bx = pl.x - tw / 2;
+    const by = pl.y - 68;
+    const bh = 22;
+    g.fillStyle = "rgba(12, 11, 22, 0.90)";
+    g.strokeStyle = pl.pingColor || "#ffe26a";
+    g.lineWidth = 2;
+    g.fillRect(bx, by, tw, bh);
+    g.strokeRect(bx, by, tw, bh);
+    // 말풍선 꼬리
+    g.beginPath();
+    g.moveTo(pl.x - 5, by + bh);
+    g.lineTo(pl.x + 5, by + bh);
+    g.lineTo(pl.x, by + bh + 6);
+    g.closePath();
+    g.fill();
+    g.textAlign = "center";
+    g.fillStyle = pl.pingColor || "#ffe26a";
+    g.fillText(txt, pl.x, by + 15);
+    g.restore();
   }
 
   function drawRemotePlayers(g, state, time) {
@@ -1308,6 +1347,7 @@ BES.Render = (function () {
       g.textAlign = "center";
       g.fillStyle = "#ffe26a";
       g.fillText((rp.nick || rp.name) + " " + (rp.level || 1) + "단", rp.x, by - 4);
+      drawQuickPingBubble(g, rp);
     }
   }
 
@@ -1750,6 +1790,7 @@ BES.Render = (function () {
         }
       }
     }
+    drawQuickPingBubble(g, p);
   }
 
   function drawHazardsAndProjectiles(g, state, time) {

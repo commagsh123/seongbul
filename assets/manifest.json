@@ -192,6 +192,18 @@
       "frameH": 64,
       "cols": 4,
       "frames": 4
+    },
+    "hostage_dog1_f": {
+      "src": "assets/sprites/hostage_dog1_f.png",
+      "frameWidth": 64,
+      "frameHeight": 64,
+      "frames": 4
+    },
+    "hostage_bird1_f": {
+      "src": "assets/sprites/hostage_bird1_f.png",
+      "frameWidth": 64,
+      "frameHeight": 64,
+      "frames": 4
     }
   },
   "audio": {}

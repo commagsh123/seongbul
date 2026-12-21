@@ -458,12 +458,15 @@ BES.Systems = (function () {
     const def = {
       muted: false,
       bgmEnabled: true,
+      bgmVol: 0.80,
+      sfxVol: 0.85,
       smartAim: true,
       hudMini: false,
       defaultClass: "warrior",
       defaultParty: 1,
       defaultBeasts: { suzaku: true, genbu: false, seiryu: false },
-      lastPlayerName: ""
+      lastPlayerName: "",
+      lobbyNick: ""
     };
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -474,12 +477,15 @@ BES.Systems = (function () {
       return {
         muted: !!p.muted,
         bgmEnabled: p.bgmEnabled !== false,
+        bgmVol: typeof p.bgmVol === "number" ? Math.max(0, Math.min(1, p.bgmVol)) : 0.80,
+        sfxVol: typeof p.sfxVol === "number" ? Math.max(0, Math.min(1, p.sfxVol)) : 0.85,
         smartAim: p.smartAim !== false,
         hudMini: !!p.hudMini,
-        defaultClass: p.defaultClass === "gunner" ? "gunner" : "warrior",
+        defaultClass: (p.defaultClass === "gunner" || p.defaultClass === "monk") ? p.defaultClass : "warrior",
         defaultParty: Math.max(1, Math.min(5, Number(p.defaultParty) || 1)),
         defaultBeasts: Object.assign({ suzaku: true, genbu: false, seiryu: false }, p.defaultBeasts || {}),
         lastPlayerName: String(p.lastPlayerName || "").slice(0, 10),
+        lobbyNick: String(p.lobbyNick || "").slice(0, 10),
         keyPreset: presetId,
         keybindings: Object.assign(baseBinds, p.keybindings || {})
       };

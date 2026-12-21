@@ -7,6 +7,80 @@ window.BES = window.BES || {};
 BES.Entities = (function () {
   const C = BES.CONFIG;
 
+  function emitNetSfx(state, key, arg) {
+    if (!state || !state.isMulti || !state.netSfxQueue) return;
+    state.netSfxSeq = (state.netSfxSeq || 0) + 1;
+    state.netSfxQueue.push({ id: state.netSfxSeq, key: key, arg: arg === undefined ? null : arg });
+    if (state.netSfxQueue.length > 16) state.netSfxQueue.shift();
+  }
+
+  function findPlayerByPid(state, pid) {
+    if (!pid || !state) return state ? state.player : null;
+    if (state.players && state.players.length > 0) {
+      for (let i = 0; i < state.players.length; i++) {
+        if (state.players[i].pid === pid) return state.players[i];
+      }
+    }
+    return state.player;
+  }
+
+  function ensureMStats(pl) {
+    if (!pl) return null;
+    if (!pl.mStats) pl.mStats = { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0 };
+    return pl.mStats;
+  }
+
+  function processBufferedActions(state, p, dt, inp) {
+    if (!p || !inp) return;
+    if (!p._buf) p._buf = { dash: 0, talisman: 0, tacticalF: 0, skillQ: 0, consumable: 0, reload: 0, swapWeapon: 0 };
+    const buf = p._buf;
+    const BUF_WIN = 0.12;
+    if (inp.dashPressed) { buf.dash = BUF_WIN; inp.dashPressed = false; }
+    if (inp.talismanPressed) { buf.talisman = BUF_WIN; inp.talismanPressed = false; }
+    if (inp.tacticalFPressed) { buf.tacticalF = BUF_WIN; inp.tacticalFPressed = false; }
+    if (inp.skillQPressed) { buf.skillQ = BUF_WIN; inp.skillQPressed = false; }
+    if (inp.consumablePressed) { buf.consumable = BUF_WIN; inp.consumablePressed = false; }
+    if (inp.reloadPressed) { buf.reload = BUF_WIN; inp.reloadPressed = false; }
+    if (inp.swapWeaponPressed) { buf.swapWeapon = BUF_WIN; inp.swapWeaponPressed = false; }
+
+    if (buf.dash > 0 && p.dashCd <= 0 && p.dashTimer <= 0) {
+      performDash(state, inp.moveX || 0, inp.moveY || 0);
+      buf.dash = 0;
+    }
+    if (buf.talisman > 0 && state.scene === "indoor" && state.purifyAnim <= 0) {
+      throwTalisman(state);
+      buf.talisman = 0;
+    }
+    if (buf.tacticalF > 0 && p.tacticalCd <= 0 && state.scene === "indoor" && state.purifyAnim <= 0) {
+      performTacticalF(state);
+      buf.tacticalF = 0;
+    }
+    if (buf.skillQ > 0 && state.scene === "indoor" && state.purifyAnim <= 0) {
+      performSkillQ(state);
+      buf.skillQ = 0;
+    }
+    if (buf.consumable > 0 && state.scene === "indoor" && state.purifyAnim <= 0) {
+      useConsumable(state);
+      buf.consumable = 0;
+    }
+    if (buf.reload > 0 && state.scene === "indoor") {
+      startReload(state);
+      buf.reload = 0;
+    }
+    if (buf.swapWeapon > 0 && state.scene === "indoor") {
+      swapWeapon(state);
+      buf.swapWeapon = 0;
+    }
+
+    if (buf.dash > 0) buf.dash = Math.max(0, buf.dash - dt);
+    if (buf.talisman > 0) buf.talisman = Math.max(0, buf.talisman - dt);
+    if (buf.tacticalF > 0) buf.tacticalF = Math.max(0, buf.tacticalF - dt);
+    if (buf.skillQ > 0) buf.skillQ = Math.max(0, buf.skillQ - dt);
+    if (buf.consumable > 0) buf.consumable = Math.max(0, buf.consumable - dt);
+    if (buf.reload > 0) buf.reload = Math.max(0, buf.reload - dt);
+    if (buf.swapWeapon > 0) buf.swapWeapon = Math.max(0, buf.swapWeapon - dt);
+  }
+
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
 
@@ -81,7 +155,11 @@ BES.Entities = (function () {
 
   function getHostageShieldRatio(state) {
     if (!state || !state.hostages) return 0;
-    const excess = state.hostages.length - (C.SCALING.hostageShieldGraceCount || 0);
+    let nonAnimalCount = 0;
+    for (let i = 0; i < state.hostages.length; i++) {
+      if (!state.hostages[i].isAnimal) nonAnimalCount++;
+    }
+    const excess = nonAnimalCount - (C.SCALING.hostageShieldGraceCount || 0);
     if (excess <= 0) return 0;
     return Math.min(C.SCALING.hostageShieldMax, excess * C.SCALING.hostageShieldPerUnit);
   }
@@ -98,6 +176,11 @@ BES.Entities = (function () {
       nick: cls.name,
       dead: false,
       deaths: 0,
+      mStats: { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0 },
+      _buf: { dash: 0, talisman: 0, tacticalF: 0, skillQ: 0, consumable: 0, reload: 0, swapWeapon: 0 },
+      pingText: "",
+      pingColor: "#ffe26a",
+      pingTimer: 0,
       upgrades: upgrades || null,
       readyNext: false,
       classId: classId,
@@ -646,6 +729,7 @@ BES.Entities = (function () {
       addBurst(state, p.x, p.y, "#59d99b", 12);
     } else {
       BES.Audio.playerHurt();
+      emitNetSfx(state, "playerHurt");
       addFloatText(state, p.x, p.y - 24, "-" + dmg, "#ff5c5c", false);
     }
 
@@ -684,6 +768,7 @@ BES.Entities = (function () {
       recalcPlayerStats(p, p.upgrades || state.upgrades, state.hiddenBuffStacks, p.relics || state.relics, p.passives || state.passives);
 
       BES.Audio.levelUp();
+      emitNetSfx(state, "levelUp");
       state.rings.push({ x: p.x, y: p.y, r: 10, maxR: 80, color: "#ffe26a", life: 0.44, maxLife: 0.44 });
       addFloatText(state, p.x, p.y - 38, (state.isMulti ? (p.nick + " ") : "") + "경지 상승! " + p.level + "단", "#ffe26a", true);
       addBurst(state, p.x, p.y, "#ffe26a", 18);
@@ -728,10 +813,88 @@ BES.Entities = (function () {
     }
   }
 
+  function spawnAnimalForSlot(state, slot) {
+    const b = state.building;
+    if (!b || !slot) return null;
+    const A = b.arena;
+    const spec = C.HOSTAGE_TYPES[slot.typeId] || C.HOSTAGE_TYPES.dog1;
+    let sx = b.cx, sy = b.cy;
+    for (let tries = 0; tries < 24; tries++) {
+      const rx = A.left + 76 + Math.random() * Math.max(80, (A.right - A.left) - 152);
+      const ry = A.top + 68 + Math.random() * Math.max(80, (A.bottom - A.top) - 156);
+      if (Math.hypot(rx - b.core.cx, ry - b.core.cy) < 110) continue;
+      if (state.player && Math.hypot(rx - state.player.x, ry - state.player.y) < 150) continue;
+      sx = rx; sy = ry;
+      break;
+    }
+    const h = {
+      id: ++state.nextEntityId,
+      typeId: spec.id,
+      name: spec.name,
+      role: spec.role,
+      tier: spec.tier,
+      isAnimal: true,
+      immunePhysical: true,
+      animalSlotId: slot.slotId,
+      imprintedPid: slot.imprintedPid || null,
+      imprintedNick: slot.imprintedNick || "",
+      elite: false,
+      talismanHp: 1,
+      x: sx, y: sy,
+      r: spec.id === "bird1" ? 11 : 13,
+      hp: spec.hp, maxHp: spec.hp,
+      atk: spec.atk, def: spec.def,
+      baseSpd: spec.spd, spd: spec.spd,
+      aspd: spec.aspd, reach: spec.reach,
+      hasWeapon: false, hasArmor: false, hasJar: false,
+      breakMode: null, score: spec.score, exp: spec.exp,
+      soulValue: spec.soulValue || 2,
+      color: spec.color,
+      scale: spec.id === "bird1" ? 0.90 : 0.96,
+      aiTier: b.aiTier || 1,
+      aiRole: "chase",
+      facing: 1,
+      bobPhase: Math.random() * 6.28,
+      animTime: 0,
+      atkCd: 0.45,
+      contactCd: 0,
+      stunTimer: 0,
+      slowTimer: 0,
+      bindTimer: 0,
+      hurtFlash: 0,
+      lungeState: "none",
+      lungeTimer: 0,
+      lungeVx: 0, lungeVy: 0
+    };
+    state.hostages.push(h);
+    state.rings.push({ x: sx, y: sy, r: 6, maxR: 38, color: spec.color, life: 0.30, maxLife: 0.30 });
+    return h;
+  }
+
+  function initAnimalSlots(state) {
+    const b = state.building;
+    if (!b) return;
+    const count = Math.min(5, Math.max(1, b.stageNum || 1));
+    b.animalSlots = [];
+    for (let i = 0; i < count; i++) {
+      const typeId = (i % 2 === 0) ? (Math.random() < 0.5 ? "dog1" : "bird1") : (b.animalSlots[i - 1].typeId === "dog1" ? "bird1" : "dog1");
+      const slot = {
+        slotId: i + 1,
+        typeId: typeId,
+        imprintedPid: null,
+        imprintedNick: "",
+        firstDropDone: false
+      };
+      b.animalSlots.push(slot);
+      spawnAnimalForSlot(state, slot);
+    }
+  }
+
   function checkAllExorcisedBonus(state) {
     const b = state.building;
     if (!b || b.isolated || b.hp <= 0) return;
-    if (b.remainingPool <= 0 && state.hostages.length === 0) {
+    const nonAnimalLeft = state.hostages.some(function (xh) { return !xh.isAnimal; });
+    if (b.remainingPool <= 0 && !nonAnimalLeft) {
       b.isolated = true;
       BES.Audio.allExorcised();
       state.rings.push({ x: b.core.cx, y: b.core.cy, r: 16, maxR: 170, color: "#ffe26a", life: 0.65, maxLife: 0.65 });
@@ -740,17 +903,23 @@ BES.Entities = (function () {
     }
   }
 
-  function exorciseHostage(state, h, idx, viaLabel, dropSoulStone, countForHidden, isBackstab) {
+  function exorciseHostage(state, h, idx, viaLabel, dropSoulStone, countForHidden, isBackstab, actorPid) {
     const p = state.player;
     state.hostages.splice(idx, 1);
     if (BES.Systems && BES.Systems.recordCodexHostage) BES.Systems.recordCodexHostage(h.typeId);
     const nextComboStep = (p ? (p.exorciseCombo || 0) : 0) + 1;
     if (h.elite && BES.Audio.eliteExorcise) {
       BES.Audio.eliteExorcise();
+      emitNetSfx(state, "eliteExorcise");
       state.chromaTimer = Math.max(state.chromaTimer || 0, 0.11);
       state.chromaStrength = Math.max(state.chromaStrength || 0, 4.0);
-    } else if (isBackstab) BES.Audio.backstabExorcise();
-    else BES.Audio.exorcise(nextComboStep);
+    } else if (isBackstab) {
+      BES.Audio.backstabExorcise();
+      emitNetSfx(state, "backstabExorcise");
+    } else {
+      BES.Audio.exorcise(nextComboStep);
+      emitNetSfx(state, "exorcise", nextComboStep);
+    }
     if (state.building && state.building.core && state.purifyAnim <= 0) {
       state.building.core.eyeWinceTimer = Math.max(state.building.core.eyeWinceTimer || 0, 0.48);
     }
@@ -764,6 +933,11 @@ BES.Entities = (function () {
 
     state.stats.stageExorcised += 1;
     state.stats.totalExorcised += 1;
+    if (viaLabel !== "일괄 성불!" && viaLabel !== "주작 성불!") {
+      const actorP = findPlayerByPid(state, actorPid);
+      const msActor = ensureMStats(actorP);
+      if (msActor) msActor.exorcised += 1;
+    }
     state.stats.stageScore += scoreGain;
     state.stats.totalScore += scoreGain;
     gainExp(state, h.exp);
@@ -827,8 +1001,18 @@ BES.Entities = (function () {
           state.rings.push({ x: p.x, y: p.y, r: 10, maxR: 62, color: "#ffe26a", life: 0.35, maxLife: 0.35 });
         }
       }
-      if (state.chapterMod && state.chapterMod.id === "soul_rush") soulDropVal += 1;
-      spawnDrop(state, "soul", h.x, h.y, soulDropVal);
+      const animalSlot = (h.isAnimal && state.building && state.building.animalSlots)
+        ? state.building.animalSlots.find(function (sl) { return sl.slotId === h.animalSlotId; })
+        : null;
+      let allowSoulDrop = true;
+      if (h.isAnimal && animalSlot) {
+        if (animalSlot.firstDropDone) allowSoulDrop = false;
+        else animalSlot.firstDropDone = true;
+      }
+      if (allowSoulDrop) {
+        if (state.chapterMod && state.chapterMod.id === "soul_rush") soulDropVal += 1;
+        spawnDrop(state, "soul", h.x, h.y, soulDropVal);
+      }
       // v2.7.1 성불 인질 확률적 아군 수호령 전환 (어그로·탱킹 · 동시 최대 2명 · 오폭 면역)
       if (h.role !== "lucky" && state.allies && state.allies.length < 2) {
         const allyChance = (state.chapterMod && state.chapterMod.id === "ally_grace") ? 0.36 : 0.18;
@@ -849,6 +1033,7 @@ BES.Entities = (function () {
             spd: 118
           });
           if (BES.Audio.allySummon) BES.Audio.allySummon();
+          emitNetSfx(state, "allySummon");
           state.rings.push({ x: h.x, y: h.y, r: 8, maxR: 62, color: "#7cf2c8", life: 0.42, maxLife: 0.42 });
           addFloatText(state, h.x, h.y - 40, "🛡 수호령 합류! (어그로 탱킹)", "#7cf2c8", true);
         }
@@ -873,13 +1058,18 @@ BES.Entities = (function () {
     addFloatText(state, h.x, h.y - 22, finalLabel + " +" + scoreGain + timeBonusTxt, (isBackstab || h.role === "lucky") ? "#ffe26a" : "#67f0b8", true);
 
     if (countForHidden !== false) checkHiddenBuffUnlock(state);
+    if (h.isAnimal && viaLabel !== "일괄 성불!" && state.building && state.building.hp > 0 && state.building.animalSlots) {
+      const rSlot = state.building.animalSlots.find(function (sl) { return sl.slotId === h.animalSlotId; });
+      if (rSlot) spawnAnimalForSlot(state, rSlot);
+    }
     checkAllExorcisedBonus(state);
   }
 
   // ---------------------------------------------------------
   // 인질 무기 피격 (오폭 시 악령 회복 + 50% 물리 파편 무장 해제 + 소멸 시 곱의 배수 k! 업보!)
   // ---------------------------------------------------------
-  function hitHostageByWeapon(state, h, idx, rawDmg) {
+  function hitHostageByWeapon(state, h, idx, rawDmg, actorPid) {
+    if (h && (h.isAnimal || h.immunePhysical)) return;
     const dmg = Math.max(1, Math.round(rawDmg - h.def * 0.5));
     h.hp -= dmg;
     h.hurtFlash = 0.2;
@@ -904,6 +1094,9 @@ BES.Entities = (function () {
       // v1.0 강화 업보: 3×k! (×3→×6→×18→×72) + 최소 건물 체력 비율(+15%/회) + 즉시 인질 2명 증원!
       b.slainKarmaCount = (b.slainKarmaCount || 0) + 1;
       state.stats.totalKarma = (state.stats.totalKarma || 0) + 1;
+      const kActor = findPlayerByPid(state, actorPid);
+      const kMs = ensureMStats(kActor);
+      if (kMs) kMs.karma += 1;
       const karmaMult = C.getKarmaFactorial(b.slainKarmaCount);
       const minPctBoost = Math.round(b.maxHp * Math.min(0.65, C.SCALING.karmaMinHpPctStep * b.slainKarmaCount));
       const hpBoost = Math.max(Math.round(h.maxHp * karmaMult), minPctBoost);
@@ -918,6 +1111,7 @@ BES.Entities = (function () {
       }
 
       BES.Audio.karmaStinger();
+      emitNetSfx(state, "karmaStinger");
       if (state.player) { state.player.penanceStack = 0; }
       addShake(state, Math.min(15, 6.5 + b.slainKarmaCount * 2));
       addBurst(state, h.x, h.y, "#ff2a55", 24);
@@ -1118,6 +1312,7 @@ BES.Entities = (function () {
       if (spawnHostage(state, null, null, true)) spawned++;
     }
     if (BES.Audio.incenseIgnite) BES.Audio.incenseIgnite(); else BES.Audio.chestOpen();
+    emitNetSfx(state, "incenseIgnite");
     addShake(state, 5.5);
     state.rings.push({ x: b.incense.x, y: b.incense.y, r: 12, maxR: 130, color: "#ff6bd6", life: 0.50, maxLife: 0.50 });
     state.rings.push({ x: b.incense.x, y: b.incense.y, r: 8, maxR: 85, color: "#ffe26a", life: 0.38, maxLife: 0.38 });
@@ -1128,7 +1323,7 @@ BES.Entities = (function () {
     return true;
   }
 
-  function hitBuildingPart(state, part, rawDmg, hitX, hitY, isCrit) {
+  function hitBuildingPart(state, part, rawDmg, hitX, hitY, isCrit, actorPid) {
     const b = state.building;
     const p = state.player;
     if (b.hp <= 0 || state.purifyAnim > 0) return;
@@ -1177,6 +1372,9 @@ BES.Entities = (function () {
 
     state.stats.stageDmgDealt += finalDmg;
     state.stats.totalDmgDealt += finalDmg;
+    const dmgActor = findPlayerByPid(state, actorPid);
+    const dmgMs = ensureMStats(dmgActor);
+    if (dmgMs) dmgMs.dmgDealt += finalDmg;
 
     const isUrgent = state.stageTimeLeft <= C.URGENT_STAGE_SEC;
 
@@ -1193,11 +1391,13 @@ BES.Entities = (function () {
         }
       } else if (b.eyeState === "open") {
         BES.Audio.coreWeakHit(isCrit);
+        emitNetSfx(state, "coreWeakHit", !!isCrit);
         state.chromaTimer = Math.max(state.chromaTimer || 0, isCrit ? 0.12 : 0.07);
         state.chromaStrength = Math.max(state.chromaStrength || 0, isCrit ? 5.0 : 3.0);
         if (isCrit) state.zoomPulse = Math.max(state.zoomPulse || 0, 1.0);
       } else {
         BES.Audio.coreHit(isCrit);
+        if (isCrit) emitNetSfx(state, "coreHit", true);
         if (isCrit) {
           state.chromaTimer = Math.max(state.chromaTimer || 0, 0.065);
           state.chromaStrength = Math.max(state.chromaStrength || 0, 2.8);
@@ -1329,6 +1529,7 @@ BES.Entities = (function () {
       b.corePhase = nextPhase;
       BES.Audio.phaseShift();
       BES.Audio.demonScream("phase");
+      emitNetSfx(state, "phaseShift");
       addShake(state, 7.5);
       state.rings.push({
         x: b.core.cx, y: b.core.cy, r: 16, maxR: 155,
@@ -1364,6 +1565,7 @@ BES.Entities = (function () {
       state.chromaTimer = 0.18;
       state.chromaStrength = 6.0;
       BES.Audio.buildingPurifyImpact();
+      emitNetSfx(state, "buildingPurifyImpact");
       addShake(state, 12);
       state.rings.push({ x: b.core.cx, y: b.core.cy, r: 18, maxR: 380, color: "#ffe26a", life: 0.85, maxLife: 0.85 });
       state.rings.push({ x: b.core.cx, y: b.core.cy, r: 10, maxR: 260, color: "#7cf2c8", life: 0.72, maxLife: 0.72 });
@@ -1399,6 +1601,7 @@ BES.Entities = (function () {
     state.stats.totalBellsRung = (state.stats.totalBellsRung || 0) + 1;
     BES.Audio.bronzeBell();
     BES.Audio.coreWince();
+    emitNetSfx(state, "bronzeBell");
     if (b.core) b.core.eyeWinceTimer = Math.max(b.core.eyeWinceTimer || 0, 0.95);
     addShake(state, 7);
     state.rings.push({ x: b.bell.x, y: b.bell.y, r: 16, maxR: 540, color: "#ffe26a", life: 0.75, maxLife: 0.75 });
@@ -1468,6 +1671,7 @@ BES.Entities = (function () {
     const b = state.building;
     if (b && b.mirrorShield) b.mirrorShield.hitFlash = 0.24;
     if (BES.Audio.mirrorDeflect) BES.Audio.mirrorDeflect(); else BES.Audio.sealDeflect();
+    emitNetSfx(state, "mirrorDeflect");
     addBurst(state, hx, hy, "#aef0ff", 10);
     state.rings.push({ x: hx, y: hy, r: 6, maxR: 36, color: "#aef0ff", life: 0.24, maxLife: 0.24 });
     addFloatText(state, hx, hy - 18, "허상!", "#c7f2ff", true);
@@ -1533,6 +1737,7 @@ BES.Entities = (function () {
           const wSpd = 580;
           state.projectiles.push({
             owner: "player",
+            ownerPid: p.pid,
             kind: "swordWave",
             x: p.x + Math.cos(p.aimAngle) * 26,
             y: p.y + Math.sin(p.aimAngle) * 26,
@@ -1584,6 +1789,7 @@ BES.Entities = (function () {
           if (Math.abs(angleDiff(pang, p.aimAngle)) <= halfArc + 0.25) {
             const cAng = Math.atan2(b.core.cy - pr.y, b.core.cx - pr.x);
             pr.owner = "player";
+            pr.ownerPid = p.pid;
             pr.kind = "reflected";
             pr.vx = Math.cos(cAng) * 680;
             pr.vy = Math.sin(cAng) * 680;
@@ -1816,6 +2022,7 @@ BES.Entities = (function () {
         const ang = p.aimAngle + burstOffsets[bi];
         state.projectiles.push({
           owner: "player",
+          ownerPid: p.pid,
           kind: "bullet",
           silver: isSilver,
           shotgun: useShotgun,
@@ -1885,6 +2092,7 @@ BES.Entities = (function () {
       const fearDur = hasEcho ? 4.4 : 3.2;
       const radius = 270;
       if (BES.Audio.lionRoar) BES.Audio.lionRoar(); else BES.Audio.tacticalF(true);
+      emitNetSfx(state, "lionRoar");
       let cnt = 0;
       for (let i = 0; i < state.hostages.length; i++) {
         const h = state.hostages[i];
@@ -2027,6 +2235,7 @@ BES.Entities = (function () {
 
     state.projectiles.push({
       owner: "player",
+      ownerPid: p.pid,
       kind: "talisman",
       x: p.x + Math.cos(angle) * 14,
       y: p.y + Math.sin(angle) * 14,
@@ -2133,6 +2342,7 @@ BES.Entities = (function () {
       const hasMercy = BES.Systems.hasPassive(p.passives || state.passives, "mercy_aura");
       const healPct = Math.min(0.65, 0.12 + cost * 0.08 + (hasMercy ? 0.15 : 0));
       if (BES.Audio.partyHeal) BES.Audio.partyHeal();
+      emitNetSfx(state, "partyHeal");
       state.rings.push({ x: p.x, y: p.y, r: 14, maxR: 260, color: "#59d99b", life: 0.55, maxLife: 0.55 });
       const aliveTargets = getAlivePlayers(state);
       for (let ai = 0; ai < aliveTargets.length; ai++) {
@@ -2141,6 +2351,8 @@ BES.Entities = (function () {
         const before = tp.hp;
         tp.hp = Math.min(tp.maxHp, tp.hp + amt);
         const realHeal = Math.round(tp.hp - before);
+        const hMs = ensureMStats(p);
+        if (hMs) hMs.healed += (realHeal > 0 ? realHeal : Math.round(amt * 0.5));
         state.rings.push({ x: tp.x, y: tp.y, r: 10, maxR: 72, color: "#8ff7d0", life: 0.42, maxLife: 0.42 });
         addBurst(state, tp.x, tp.y, "#59d99b", 14);
         addFloatText(state, tp.x, tp.y - 38, "💚 자비 회복 +" + (realHeal > 0 ? realHeal : amt), "#59d99b", true);
@@ -2680,15 +2892,10 @@ BES.Entities = (function () {
       p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
     }
 
+    if (p.pingTimer > 0) p.pingTimer = Math.max(0, p.pingTimer - dt);
     if (!p.dead) {
       if (input.attackHeld) performAttack(state);
-      if (input.dashPressed) { performDash(state, input.moveX, input.moveY); input.dashPressed = false; }
-      if (input.talismanPressed) { throwTalisman(state); input.talismanPressed = false; }
-      if (input.skillQPressed) { performSkillQ(state); input.skillQPressed = false; }
-      if (input.tacticalFPressed) { performTacticalF(state); input.tacticalFPressed = false; }
-      if (input.consumablePressed) { useConsumable(state); input.consumablePressed = false; }
-      if (input.reloadPressed) { startReload(state); input.reloadPressed = false; }
-      if (input.swapWeaponPressed) { swapWeapon(state); input.swapWeaponPressed = false; }
+      processBufferedActions(state, p, dt, input);
     } else {
       input.dashPressed = false; input.talismanPressed = false; input.skillQPressed = false;
       input.tacticalFPressed = false; input.consumablePressed = false; input.reloadPressed = false; input.swapWeaponPressed = false;
@@ -3070,7 +3277,24 @@ BES.Entities = (function () {
           if (ad < bestAD) { bestAD = ad; nearAlly = al; }
         }
       }
-      const nearP = state.isMulti ? (getNearestAlivePlayer(state, h.x, h.y) || p) : p;
+      let nearP = state.isMulti ? (getNearestAlivePlayer(state, h.x, h.y) || p) : p;
+      if (h.isAnimal) {
+        if (!h.imprintedPid && nearP) {
+          h.imprintedPid = nearP.pid || 1;
+          h.imprintedNick = nearP.nick || nearP.name || "";
+          if (b.animalSlots) {
+            const sl = b.animalSlots.find(function (x) { return x.slotId === h.animalSlotId; });
+            if (sl) { sl.imprintedPid = h.imprintedPid; sl.imprintedNick = h.imprintedNick; }
+          }
+        }
+        if (state.isMulti && h.imprintedPid) {
+          const impP = findPlayerByPid(state, h.imprintedPid);
+          if (impP && !impP.dead) {
+            nearP = impP;
+            h.imprintedNick = impP.nick || impP.name || h.imprintedNick;
+          }
+        }
+      }
       const tgtX = targetingDecoy ? state.decoy.x : (nearAlly ? nearAlly.x : nearP.x);
       const tgtY = targetingDecoy ? state.decoy.y : (nearAlly ? nearAlly.y : nearP.y);
       const tgtVx = (targetingDecoy || nearAlly) ? 0 : nearP.vx;
@@ -3305,7 +3529,7 @@ BES.Entities = (function () {
         if (pr.owner === "player" && pr.kind === "bullet") {
           const hx = clamp(pr.x, A.left + 4, A.right - 4);
           const hy = clamp(pr.y, A.top + 4, A.bottom - 4);
-          hitBuildingPart(state, b.walls[hitSide], pr.dmg, hx, hy, false);
+          hitBuildingPart(state, b.walls[hitSide], pr.dmg, hx, hy, false, pr.ownerPid);
           if (pr.silver && !pr.bounced && BES.Systems.hasPassive(state.passives, "ricochet_silver")) {
             pr.bounced = true;
             pr.x = clamp(pr.x, A.left + 8, A.right - 8);
@@ -3350,12 +3574,12 @@ BES.Entities = (function () {
           consumed = true;
         }
         if (!consumed && circleHitsRect(pr.x, pr.y, pr.r, b.core)) {
-          hitBuildingPart(state, b.core, pr.dmg, pr.x, pr.y, pr.crit);
+          hitBuildingPart(state, b.core, pr.dmg, pr.x, pr.y, pr.crit, pr.ownerPid);
           consumed = true;
         } else if (!consumed) {
           for (let k = 0; k < b.pillars.length; k++) {
             if (circleHitsRect(pr.x, pr.y, pr.r, getPillarHitbox(b.pillars[k]))) {
-              hitBuildingPart(state, b.pillars[k], pr.dmg, pr.x, pr.y, false);
+              hitBuildingPart(state, b.pillars[k], pr.dmg, pr.x, pr.y, false, pr.ownerPid);
               if (pr.kind === "bullet" && pr.silver && !pr.bounced && BES.Systems.hasPassive(state.passives, "ricochet_silver")) {
                 pr.bounced = true;
                 const rAng = Math.atan2(b.core.cy - pr.y, b.core.cx - pr.x);
@@ -3378,6 +3602,7 @@ BES.Entities = (function () {
         if (!consumed && pr.kind === "bullet" && !pr.silver && p.feverTimer <= 0) {
           for (let k = state.hostages.length - 1; k >= 0; k--) {
             const h = state.hostages[k];
+            if (h.isAnimal || h.immunePhysical) continue;
             if (dist(pr.x, pr.y, h.x, h.y) <= pr.r + h.r) {
               if (h.role === "shield" && !h.broken && h.stunTimer <= 0 && h.bindTimer <= 0) {
                 const inAng = Math.atan2(-pr.vy, -pr.vx);
@@ -3389,7 +3614,7 @@ BES.Entities = (function () {
                   break;
                 }
               }
-              hitHostageByWeapon(state, h, k, pr.dmg);
+              hitHostageByWeapon(state, h, k, pr.dmg, pr.ownerPid);
               consumed = true;
               break;
             }
@@ -3421,13 +3646,13 @@ BES.Entities = (function () {
         }
         if (!pr.hitCore && circleHitsRect(pr.x, pr.y, pr.r, b.core)) {
           pr.hitCore = true;
-          hitBuildingPart(state, b.core, pr.dmg, pr.x, pr.y, true);
+          hitBuildingPart(state, b.core, pr.dmg, pr.x, pr.y, true, pr.ownerPid);
         }
         for (let k = 0; k < b.pillars.length; k++) {
           const pl = b.pillars[k];
           if (pl.sealPillar && !pl.sealBroken && !pr.hitPillars[k] && circleHitsRect(pr.x, pr.y, pr.r, getPillarHitbox(pl))) {
             pr.hitPillars[k] = true;
-            hitBuildingPart(state, pl, pr.dmg, pr.x, pr.y, true);
+            hitBuildingPart(state, pl, pr.dmg, pr.x, pr.y, true, pr.ownerPid);
           }
         }
       } else if (pr.owner === "player" && pr.kind === "talisman") {
@@ -3470,7 +3695,7 @@ BES.Entities = (function () {
                 addFloatText(state, h.x, h.y - 30, "강화 봉인 해제! 부적 1장 더!", "#ffe26a", true);
               } else {
                 const canChain = (p.talismanChainCd <= 0) && (isBackstab || h.stunTimer > 0 || h.bindTimer > 0);
-                exorciseHostage(state, h, k, "성불!", true, true, isBackstab);
+                exorciseHostage(state, h, k, "성불!", true, true, isBackstab, pr.ownerPid);
                 // v1.2.8 부적 연쇄 도약(A+B): 급소/기절/속박 적중 + 내부 쿨타임 5초 + 밀착 반경 52px 내 1명만 도약
                 if (canChain) {
                   let nearIdx = -1, nearD = 52;
@@ -3497,7 +3722,7 @@ BES.Entities = (function () {
                       addBurst(state, oh.x, oh.y, "#ffe26a", 12);
                       addFloatText(state, oh.x, oh.y - 28, "⚡ 연쇄 봉인 1/2!", "#ffe26a", true);
                     } else {
-                      exorciseHostage(state, oh, nearIdx, "⚡ 연쇄 성불!", false, true, false);
+                      exorciseHostage(state, oh, nearIdx, "⚡ 연쇄 성불!", false, true, false, pr.ownerPid);
                     }
                   }
                 }
@@ -3765,14 +3990,9 @@ BES.Entities = (function () {
         pl.facing = Math.cos(pl.aimAngle) >= 0 ? 1 : -1;
       }
 
+      if (pl.pingTimer > 0) pl.pingTimer = Math.max(0, pl.pingTimer - dt);
       if (inp.attackHeld) performAttack(state);
-      if (inp.dashPressed) { performDash(state, inp.moveX || 0, inp.moveY || 0); inp.dashPressed = false; }
-      if (inp.talismanPressed) { throwTalisman(state); inp.talismanPressed = false; }
-      if (inp.skillQPressed) { performSkillQ(state); inp.skillQPressed = false; }
-      if (inp.tacticalFPressed) { performTacticalF(state); inp.tacticalFPressed = false; }
-      if (inp.consumablePressed) { useConsumable(state); inp.consumablePressed = false; }
-      if (inp.reloadPressed) { startReload(state); inp.reloadPressed = false; }
-      if (inp.swapWeaponPressed) { swapWeapon(state); inp.swapWeaponPressed = false; }
+      processBufferedActions(state, pl, dt, inp);
 
       if (b.incense && !b.incense.used && dist(pl.x, pl.y, b.incense.x, b.incense.y) < pl.r + b.incense.r + 8) {
         triggerForbiddenIncense(state);
@@ -3829,6 +4049,8 @@ BES.Entities = (function () {
     isUsingSpecialWeapon: isUsingSpecialWeapon,
     getEffectiveMagSize: getEffectiveMagSize,
     getEffectiveReloadTime: getEffectiveReloadTime,
+    initAnimalSlots: initAnimalSlots,
+    emitNetSfx: emitNetSfx,
     addFloatText: addFloatText
   };
 })();

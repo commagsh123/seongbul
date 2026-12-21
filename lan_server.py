@@ -275,6 +275,9 @@ async def handle_ws(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, 
             elif mtype == "snap" and pid == ROOM.host_pid:
                 await ROOM.broadcast(msg, exclude_pid=pid)
 
+            elif mtype == "net_ping":
+                await ROOM.send_to(pid, {"type": "net_pong", "ts": msg.get("ts")})
+
             elif mtype in ("input", "client_action"):
                 if ROOM.host_pid and pid != ROOM.host_pid:
                     msg["pid"] = pid

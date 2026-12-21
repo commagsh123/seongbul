@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.7.1",
+  VERSION: "v2.7.3",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
   "version": "2.4",
@@ -772,6 +772,13 @@ BES.CONFIG = {
     { name: "천년 묵은 폐종각", decor: "bell" }
   ],
 
+  QUICK_PINGS: [
+    { key: "1", icon: "📍", text: "여기 집합!", color: "#ffe26a" },
+    { key: "2", icon: "🔔", text: "범종 친다!", color: "#7cf2c8" },
+    { key: "3", icon: "📜", text: "부적 부족!", color: "#ffae42" },
+    { key: "4", icon: "🆘", text: "도움!",     color: "#ff6b7a" }
+  ],
+
   BOSS_GIMMICKS: ["seal_pillars", "moving_core", "mirror_room"],
 
   // v2.7.1 보스 정화 후 다음 3채 구역 분기 (2택 1)
@@ -1003,6 +1010,22 @@ BES.CONFIG = {
       hp: 58, atk: 14, def: 4, spd: 164, aspd: 0.74, reach: 30,
       hasWeapon: false, hasArmor: true, hasJar: false, hasShield: true,
       breakMode: "to_melee1_keep_hp", score: 220, exp: 34, soulValue: 2, color: "#9eb8cf"
+    },
+    dog1: {
+      id: "dog1", name: "저주받은 개", role: "melee", tier: 2,
+      hp: 76, atk: 8, def: 0, spd: 228, aspd: 1.25, reach: 26,
+      hasWeapon: false, hasArmor: false, hasJar: false,
+      isAnimal: true, immunePhysical: true,
+      breakMode: null, score: 160, exp: 24, soulValue: 2, color: "#c984ff",
+      desc: "물리 무기 면역(부적·파계승 전용). 체력이 높고 끈질기며, 처음 노린 퇴마사를 끝까지 각인 추적합니다."
+    },
+    bird1: {
+      id: "bird1", name: "저주받은 새", role: "melee", tier: 2,
+      hp: 16, atk: 7, def: 0, spd: 268, aspd: 1.35, reach: 24,
+      hasWeapon: false, hasArmor: false, hasJar: false,
+      isAnimal: true, immunePhysical: true,
+      breakMode: null, score: 170, exp: 26, soulValue: 2, color: "#8ae8ff",
+      desc: "물리 무기 면역(부적·파계승 전용). 매우 빠르게 날아다니며 처음 노린 퇴마사를 끈질기게 각인 추적합니다."
     },
     lucky1: {
       id: "lucky1", name: "복주머니 동자", role: "lucky", tier: 2,

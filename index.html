@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>성불시켜드립니다 v2.7.1 — PC·모바일 크로스플레이 에디션</title>
+  <title>성불시켜드립니다 v2.7.3 — PC·모바일 크로스플레이 에디션</title>
   <meta name="theme-color" content="#07080d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="css/style.css?v=2.7.1" />
+  <link rel="stylesheet" href="css/style.css?v=2.7.3" />
 </head>
 <body>
   <div id="viewport">
@@ -41,6 +41,12 @@
             <div id="ws-bar-track" class="ws-bar-track hidden"><div id="ws-bar-fill" class="ws-bar-fill" style="width:0%"></div></div>
           </div>
           <div id="party-slots" class="party-slots" data-max-party="5" aria-label="동료 현황 영역"></div>
+          <div id="quick-ping-bar" class="quick-ping-bar hidden" aria-label="퀵 핑 신호">
+            <button class="qping-btn" data-ping="0" title="[1] 여기 집합!">📍집합</button>
+            <button class="qping-btn" data-ping="1" title="[2] 범종 친다!">🔔범종</button>
+            <button class="qping-btn" data-ping="2" title="[3] 부적 부족!">📜부적</button>
+            <button class="qping-btn" data-ping="3" title="[4] 도움!">🆘도움</button>
+          </div>
         </div>
 
         <!-- 중앙: 건물 체력 · 45초/5분 이중 시계 · 핵심 3지표 -->
@@ -73,6 +79,7 @@
 
         <!-- 우측: 컴팩트 아이콘 조작 바 -->
         <div class="hud-right">
+          <span id="hud-ping-pill" class="hud-ping-pill hidden" title="실시간 네트워크 지연시간">🟢 0ms</span>
           <button id="btn-error-log" class="top-btn err-btn hidden" title="오류 기록(.txt) 저장">⚠ 0</button>
           <button id="btn-sound" class="top-btn icon-top-btn" title="효과음 켜기/끄기">🔊</button>
           <button id="btn-bgm" class="top-btn icon-top-btn" title="배경음악 켜기/끄기">🎵</button>
@@ -277,7 +284,7 @@
       <section id="screen-title" class="overlay-screen">
         <div class="title-layout">
           <div class="title-left">
-            <div class="title-emblem">근대 동양 퇴마 활극 · v2.7.1 PC/모바일 공용 PWA · 인터넷 P2P/LAN 멀티 · 게임패드 완벽 지원</div>
+            <div class="title-emblem">근대 동양 퇴마 활극 · PC/모바일 공용 PWA · 인터넷 P2P/LAN 멀티 · 게임패드 지원</div>
             <h1 class="game-logo">성불시켜드립니다</h1>
             <p class="game-sub">
               노지에 서 있는 저주받은 악령 건물로 직접 걸어 들어가,<br />
@@ -286,13 +293,13 @@
             <div class="rules-card">
               <div class="rules-title">퇴마 수칙 (필독)</div>
               <ul>
-                <li><strong>총 5분 · 채당 45초:</strong> 45초 초과 시 즉시 사망! 인질 4명↑부터 초과 1명당 핵심 피해 <strong>-5%</strong>, 부적 성불 시 <strong>+2초 연장</strong>.</li>
-                <li><strong>강화 업보 &amp; 증원:</strong> 인질 오폭 소멸 시 체력 <strong>×3→×6→×18배</strong> 폭증 + <strong>즉시 2명 증원</strong>! 부적·전술기(<b>F</b>) 필수.</li>
-                <li><strong>노힐 &amp; 성장 루프:</strong> 부활 외 회복 없음 · 정화 <strong>3택 1 유물(풍수 약도 등)/패시브</strong> · 대시 입장 시 3초 가속.</li>
+                <li><strong>총 5분 · 채당 45초:</strong> 45초 초과 시 즉사! 인질 4명↑ 초과당 핵심 피해 <strong>-5%</strong> · 부적 성불 시 <strong>+2초</strong> 및 확률적 <strong>🛡 아군 수호령</strong> 합류.</li>
+                <li><strong>업보 &amp; 신규 기믹:</strong> 인간 인질 오폭 시 체력 <strong>×3→×6→×18배</strong>! 2채↑ <strong>1면 요경(허상!)</strong> 회피 · <strong>저주받은 개/새</strong>는 물리 면역(부적·파계승 전용).</li>
+                <li><strong>노힐 &amp; 분기 성장:</strong> 부활 외 회복 없음 · 정화 <strong>3택 1 유물/패시브</strong> · 보스 정화 후 <strong>다음 3채 2택 1 분기</strong> 선택.</li>
               </ul>
             </div>
             <div class="controls-hint">
-              <span><b>컴퓨터:</b> WASD 이동 · 좌클 공격 · 우클/E 부적 · 스페이스 회피 · <b>F</b> 전술기 · <b>Q</b> 비기 · <b>C</b> 소모품 · <b>R</b> 장전</span>
+              <span><b>컴퓨터:</b> WASD 이동 · 좌클 공격 · 우클/E 부적 · 스페이스 회피 · <b>F</b> 전술 · <b>Q</b> 비기 · <b>C</b> 소모품 · <b>R</b> 장전 · <b>Tab/V</b> 무기교체 · <b>1~4</b> 퀵핑</span>
               <span><b>모바일 · 게임패드:</b> 터치 패드 또는 블루투스/USB 패드(L이동 · R조준 · RT공격 · LT부적 · LB/A회피 · RB/X전술 · Y비기 · B장전)</span>
             </div>
             <div class="title-records-card">
@@ -331,9 +338,9 @@
                     <strong>보통 (표준 기준선)</strong>
                     <small>채당 45초 · 공적 ×1.0 · 표준 밸런스</small>
                   </button>
-                  <button id="btn-diff-hard" class="diff-btn locked" data-diff="hard">
-                    <strong>🔒 어려움 (3채 정화 해금)</strong>
-                    <small>채당 40초 · 강화 인질↑ · 공적 ×1.5</small>
+                  <button id="btn-diff-hard" class="diff-btn locked" data-diff="hard" disabled>
+                    <strong>🚧 어려움 (업데이트 예정)</strong>
+                    <small>보통 모드 밸런스 검증 후 개방 예정</small>
                   </button>
                 </div>
               </div>
@@ -395,6 +402,7 @@
             </div>
           </div>
         </div>
+        <div id="title-version-badge" class="title-version-badge">v2.7.3</div>
       </section>
 
       <!-- 사망 전용 팝업 영혼상점 (열려 있어도 10분 시계 계속 흐름!) -->
@@ -509,6 +517,7 @@
             <div class="br-item"><span>총 성불시킨 인질</span><strong id="go-exorcised">0명</strong></div>
             <div class="br-item"><span>총 쓰러진 횟수</span><strong id="go-deaths">0회</strong></div>
           </div>
+          <div id="go-multi-mvp" class="multi-mvp-box hidden"></div>
           <div id="go-build-summary" class="build-summary-box"></div>
           <div id="go-class-records" class="class-records-row"></div>
           <div id="go-arcade-entry" class="arcade-entry-box hidden">
@@ -535,7 +544,7 @@
             <span id="codex-progress-pill" class="diff-badge">수집률 0%</span>
           </div>
           <div class="codex-tabs">
-            <button class="codex-tab active" data-tab="hostages">인질 도감 (11종)</button>
+            <button class="codex-tab active" data-tab="hostages">인질 도감 (13종)</button>
             <button class="codex-tab" data-tab="equips">장비 도감 (6종)</button>
             <button class="codex-tab" data-tab="gear">유물·패시브 (18종)</button>
             <button class="codex-tab" data-tab="titles">칭호 도감 (8종)</button>
@@ -548,6 +557,53 @@
       </section>
 
       <!-- 오락실 명예의 전당 (Top 5 랭킹 + 직업별 최고 기록) -->
+      <!-- v2.7.3 실전 퇴마 가이드 (전투·기믹 / 직업·멀티 / 조작법 탭) -->
+      <section id="modal-guide" class="modal-backdrop hidden">
+        <div class="scroll-modal codex-modal">
+          <div class="modal-header">
+            <div>
+              <h2 class="modal-title gold-text">📖 실전 퇴마 가이드</h2>
+              <p class="modal-desc">전투 규칙, 신규 기믹, 직업별 역할과 멀티플레이어 핵심 정보를 한눈에 확인하세요.</p>
+            </div>
+            <button id="btn-guide-story-replay" class="top-btn">🎬 오프닝 다시보기</button>
+          </div>
+          <div class="codex-tabs">
+            <button class="guide-tab codex-tab active" data-gtab="combat">⚔ 전투 · 신규 기믹</button>
+            <button class="guide-tab codex-tab" data-gtab="classes">🥋 직업 · 멀티 · MVP</button>
+            <button class="guide-tab codex-tab" data-gtab="controls">🎮 조작법 · 단축키</button>
+          </div>
+          <div id="guide-body" class="guide-body">
+            <div class="guide-pane" data-gpane="combat">
+              <ul class="guide-list">
+                <li><strong>악령핵 랜덤 위치 &amp; 1.5초 가이드:</strong> 일반 채 입장 시 악령핵이 5개 전술 위치 중 랜덤으로 등장합니다. 입장 직후 1.5초간 황금 화살표가 방향을 안내합니다.</li>
+                <li><strong>1면 청동 요경 (허상!):</strong> 2채 이상 일반 채에서 확률적으로 핵 1면에 거울 방패가 생성됩니다. 거울 쪽 공격은 <strong>허상!</strong>으로 무효화되니 열린 3면으로 돌아가 공략하세요.</li>
+                <li><strong>저주받은 개 · 새 (물리 무기 면역):</strong> 채 번호만큼(최대 5마리) 등장하며 일반 무기·탄환이 통과합니다. <strong>성불부적</strong>이나 <strong>파계승</strong>으로만 성불할 수 있고, 각 슬롯 최초 성불 시 영혼석 2개를 드롭합니다. 멀티에서는 처음 노린 퇴마사를 끝까지 <strong>🎯 각인 추적</strong>합니다.</li>
+                <li><strong>아군 수호령 (어그로 탱킹):</strong> 인질 성불 시 18% 확률(최대 2명)로 <strong>🛡 수호령</strong>이 합류해 11초간 주변 인질의 어그로와 마기탄을 대신 막아줍니다.</li>
+                <li><strong>보스 3종 랜덤 &amp; 2택 1 구역 분기:</strong> 3·6·9채 보스는 봉인 기둥·이동하는 핵·거울의 방 중 랜덤 출현하며 기둥 배치도 매번 바뀝니다. 보스 정화 후 다음 3채의 방향을 정하는 <strong>2택 1 분기([A]/[B])</strong>를 고를 수 있습니다.</li>
+              </ul>
+            </div>
+            <div class="guide-pane hidden" data-gpane="classes">
+              <ul class="guide-list">
+                <li><strong>무사 (근접 메인 딜러):</strong> 한국의 도로 악령핵을 베며 5타마다 <strong>검심(치명)</strong>이 터집니다. <b>[F] 칼등 쳐내기</b>로 마기탄 반사, <b>[Q] 대성불진</b>으로 광역 성불.</li>
+                <li><strong>포수 (원거리 정밀 딜러):</strong> 개조 권총으로 안전한 거리에서 핵심을 타격합니다. <b>[R] 완벽 장전</b>으로 강화 탄환, <b>[F] 짚인형</b>으로 인질 어그로 분산, <b>[Q] 영혼 도발</b>.</li>
+                <li><strong>파계승 (멀티 전담 · 인질 성불 &amp; 힐러):</strong> 건물 피해 대신 <b>일반 공격으로 인질·동물을 직접 성불</b>시킵니다. <b>[F] 사자후</b>로 인질 밀쳐내기·기절, <b>[Q] 대자비 파동</b>으로 파티 전원 회복.</li>
+                <li><strong>멀티 퀵 핑 &amp; MVP 공식:</strong> 멀티 중 <b>[1]집합 / [2]범종 / [3]부적 / [4]도움</b>으로 말풍선 신호를 보냅니다. 종료 시 <strong>기여도 = 건물 피해×1 + 인질 성불×180 + 파티 회복×3 - 업보×300</strong>으로 공정하게 <strong>👑 MVP</strong>를 산정합니다.</li>
+              </ul>
+            </div>
+            <div class="guide-pane hidden" data-gpane="controls">
+              <ul class="guide-list">
+                <li><strong>PC 키보드/마우스:</strong> WASD 이동 · 좌클 공격 · 우클/E 부적 · 스페이스 회피 · <b>F</b> 전술기 · <b>Q</b> 비기 · <b>C</b> 소모품 · <b>R</b> 장전 · <b>Tab/V</b> 무기 교체 · <b>1~4</b> 멀티 퀵 핑 · <b>ESC</b> 일시정지</li>
+                <li><strong>게임패드 (자동 인식 · 진동):</strong> L이동 · R조준 · RT공격 · LT부적 · LB/A회피 · RB/X전술 · Y비기 · B장전 · 십자키 상하 소모품 · 십자키 좌우 무기 교체 · Start 메뉴</li>
+                <li><strong>입력 버퍼링 &amp; 사운드:</strong> 0.12초 선입력 지원으로 연타 시 조작이 부드럽게 이어집니다. <b>[⚙ 설정]</b>에서 BGM과 효과음 볼륨을 각각 0~100%로 조절할 수 있습니다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button id="btn-guide-close" class="primary-start-btn" style="flex:0 0 160px;">닫기</button>
+          </div>
+        </div>
+      </section>
+
       <section id="modal-hof" class="modal-backdrop hidden">
         <div class="scroll-modal hof-modal">
           <div class="modal-header">
@@ -567,16 +623,24 @@
         <div class="scroll-modal settings-modal">
           <div class="modal-header">
             <h2 class="modal-title gold-text">⚙ 인터페이스 설정 · 데이터 백업</h2>
-            <span class="diff-badge">v2.6 통합 관리</span>
+            <span class="diff-badge">v2.7.3 통합 관리</span>
           </div>
           <div class="settings-grid">
             <div class="setting-row">
-              <div><strong>동양 5음계 배경음악 (BGM)</strong><small>막판 12초 역전 구간에서 템포가 자동 가속됩니다.</small></div>
-              <button id="btn-set-bgm" class="top-btn active-toggle">켜짐</button>
+              <div><strong>동양 5음계 배경음악 (BGM)</strong><small>타이틀·전투 테마 및 막판 12초 자동 가속</small></div>
+              <div class="vol-ctrl-wrap">
+                <input id="slider-bgm-vol" class="vol-slider" type="range" min="0" max="100" value="80" />
+                <span id="val-bgm-vol" class="vol-pct">80%</span>
+                <button id="btn-set-bgm" class="top-btn active-toggle">켜짐</button>
+              </div>
             </div>
             <div class="setting-row">
-              <div><strong>효과음 (SFX)</strong><small>타격·성불·장전·북소리 효과음을 켜거나 끕니다.</small></div>
-              <button id="btn-set-sfx" class="top-btn active-toggle">켜짐</button>
+              <div><strong>효과음 (SFX)</strong><small>타격·성불·장전·북소리·퀵 핑 효과음</small></div>
+              <div class="vol-ctrl-wrap">
+                <input id="slider-sfx-vol" class="vol-slider" type="range" min="0" max="100" value="85" />
+                <span id="val-sfx-vol" class="vol-pct">85%</span>
+                <button id="btn-set-sfx" class="top-btn active-toggle">켜짐</button>
+              </div>
             </div>
             <div class="setting-row">
               <div><strong>모바일 부적 보조 조준</strong><small>자동 조준이 허용된 모드에서만 동작합니다. (보통 난이도는 완전 수동 조준)</small></div>
@@ -688,20 +752,20 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <script src="js/error_logger.js?v=2.7.1"></script>
-  <script src="js/config.js?v=2.7.1"></script>
-  <script src="js/assets.js?v=2.7.1"></script>
-  <script src="js/systems.js?v=2.7.1"></script>
-  <script src="js/audio.js?v=2.7.1"></script>
-  <script src="js/camera.js?v=2.7.1"></script>
-  <script src="js/map_builder.js?v=2.7.1"></script>
-  <script src="js/ai.js?v=2.7.1"></script>
-  <script src="js/sprites.js?v=2.7.1"></script>
-  <script src="js/entities.js?v=2.7.1"></script>
-  <script src="js/render.js?v=2.7.1"></script>
-  <script src="js/input.js?v=2.7.1"></script>
-  <script src="js/net.js?v=2.7.1"></script>
-  <script src="js/main.js?v=2.7.1"></script>
+  <script src="js/error_logger.js?v=2.7.3"></script>
+  <script src="js/config.js?v=2.7.3"></script>
+  <script src="js/assets.js?v=2.7.3"></script>
+  <script src="js/systems.js?v=2.7.3"></script>
+  <script src="js/audio.js?v=2.7.3"></script>
+  <script src="js/camera.js?v=2.7.3"></script>
+  <script src="js/map_builder.js?v=2.7.3"></script>
+  <script src="js/ai.js?v=2.7.3"></script>
+  <script src="js/sprites.js?v=2.7.3"></script>
+  <script src="js/entities.js?v=2.7.3"></script>
+  <script src="js/render.js?v=2.7.3"></script>
+  <script src="js/input.js?v=2.7.3"></script>
+  <script src="js/net.js?v=2.7.3"></script>
+  <script src="js/main.js?v=2.7.3"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       window.addEventListener("load", function () {

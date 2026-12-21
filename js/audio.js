@@ -5,10 +5,15 @@ window.BES = window.BES || {};
 
 BES.Audio = (function () {
   let ctx = null;
+  let bgmBus = null;
+  let sfxBus = null;
   let reverbNode = null;
   let reverbGain = null;
   let muted = false;
   let bgmEnabled = true;
+  let bgmVol = 0.80;
+  let sfxVol = 0.85;
+  let activeChannel = "sfx";
   let bgmMode = "off"; // off | outdoor | indoor | urgent
   let bgmTimer = null;
   let bgmStep = 0;
@@ -91,17 +96,27 @@ BES.Audio = (function () {
     osc.connect(filter);
     osc2.connect(filter);
     filter.connect(gain);
-    gain.connect(c.destination);
+    if (muted || sfxVol <= 0.001) return;
+    gain.connect(sfxBus || c.destination);
     osc.start(now); osc2.start(now);
     osc.stop(now + dur + 0.02); osc2.stop(now + dur + 0.02);
     noise(dur * 0.55, vol * 0.45, 0.02);
   }
 
   function tickBgm() {
-    if (muted || !bgmEnabled || bgmMode === "off") return;
+    if (!bgmEnabled || bgmVol <= 0.001 || bgmMode === "off") return;
     const c = ensureCtx();
     if (!c) return;
     if (c.state === "suspended") { c.resume().catch(function () {}); }
+    activeChannel = "bgm";
+    try {
+      tickBgmInner();
+    } finally {
+      activeChannel = "sfx";
+    }
+  }
+
+  function tickBgmInner() {
     const bar = Math.floor(bgmStep / 16) % 4;
     const idx = bgmStep % 16;
     const sub = idx % 4;
@@ -215,12 +230,21 @@ BES.Audio = (function () {
     }
   }
 
+  function syncBusGains() {
+    if (bgmBus) bgmBus.gain.value = bgmEnabled ? bgmVol : 0;
+    if (sfxBus) sfxBus.gain.value = muted ? 0 : sfxVol;
+  }
+
   function ensureCtx() {
-    if (muted) return null;
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
         ctx = new AC();
+        bgmBus = ctx.createGain();
+        sfxBus = ctx.createGain();
+        bgmBus.connect(ctx.destination);
+        sfxBus.connect(ctx.destination);
+        syncBusGains();
         initReverb(ctx);
       }
     }
@@ -231,6 +255,8 @@ BES.Audio = (function () {
   }
 
   function tone(freq, dur, type, vol, slideTo, delay, revAmt) {
+    const isBgm = (activeChannel === "bgm");
+    if (isBgm ? (!bgmEnabled || bgmVol <= 0.001) : (muted || sfxVol <= 0.001)) return;
     const c = ensureCtx();
     if (!c) return;
     const now = c.currentTime + (delay || 0);
@@ -244,10 +270,11 @@ BES.Audio = (function () {
     gain.gain.setValueAtTime(vol || 0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(gain);
-    gain.connect(c.destination);
+    const bus = isBgm ? (bgmBus || c.destination) : (sfxBus || c.destination);
+    gain.connect(bus);
     if (reverbNode && revAmt && revAmt > 0) {
       const sg = c.createGain();
-      sg.gain.value = revAmt;
+      sg.gain.value = revAmt * (isBgm ? bgmVol : sfxVol);
       gain.connect(sg);
       sg.connect(reverbNode);
     }
@@ -256,6 +283,8 @@ BES.Audio = (function () {
   }
 
   function noise(dur, vol, delay, revAmt) {
+    const isBgm = (activeChannel === "bgm");
+    if (isBgm ? (!bgmEnabled || bgmVol <= 0.001) : (muted || sfxVol <= 0.001)) return;
     const c = ensureCtx();
     if (!c) return;
     const now = c.currentTime + (delay || 0);
@@ -271,10 +300,11 @@ BES.Audio = (function () {
     gain.gain.setValueAtTime(vol || 0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(gain);
-    gain.connect(c.destination);
+    const bus = isBgm ? (bgmBus || c.destination) : (sfxBus || c.destination);
+    gain.connect(bus);
     if (reverbNode && revAmt && revAmt > 0) {
       const sg = c.createGain();
-      sg.gain.value = revAmt;
+      sg.gain.value = revAmt * (isBgm ? bgmVol : sfxVol);
       gain.connect(sg);
       sg.connect(reverbNode);
     }
@@ -285,8 +315,32 @@ BES.Audio = (function () {
     isMuted: function () { return muted; },
     toggleMute: function () {
       muted = !muted;
+      syncBusGains();
       if (!muted) this.uiClick();
       return muted;
+    },
+    getBgmVolume: function () { return bgmVol; },
+    setBgmVolume: function (v) {
+      bgmVol = Math.max(0, Math.min(1, Number(v)));
+      syncBusGains();
+      return bgmVol;
+    },
+    getSfxVolume: function () { return sfxVol; },
+    setSfxVolume: function (v) {
+      sfxVol = Math.max(0, Math.min(1, Number(v)));
+      syncBusGains();
+      return sfxVol;
+    },
+    quickPing: function (idx) {
+      const base = [659.25, 783.99, 587.33, 880.00][idx || 0] || 659.25;
+      tone(base, 0.09, "triangle", 0.095, base * 1.18, 0, 0.45);
+      tone(base * 1.5, 0.14, "sine", 0.075, base * 1.5, 0.06, 0.55);
+    },
+    playNetSfx: function (key, arg) {
+      if (!key) return;
+      if (typeof this[key] === "function") {
+        try { this[key](arg); } catch (_) {}
+      }
     },
     uiClick: function () { tone(523.25, 0.06, "triangle", 0.06, 659.25); },
     slash: function () {
@@ -688,6 +742,7 @@ BES.Audio = (function () {
     isBgmEnabled: function () { return bgmEnabled; },
     setBgmEnabled: function (val) {
       bgmEnabled = !!val;
+      syncBusGains();
       if (!bgmEnabled) stopBgmTimer();
       else if (bgmMode !== "off") startBgmTimer();
       return bgmEnabled;

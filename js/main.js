@@ -59,6 +59,10 @@ window.BES = window.BES || {};
     chapterMod: null,
     branchChoices: [],
     branchPickedIdx: 0,
+    coreGuideTimer: 0,
+    netSfxQueue: [],
+    netSfxSeq: 0,
+    multiMvpRows: null,
     timerActive: false,
     timeLeft: C.TIME_LIMIT,
     stageTimeLeft: C.STAGE_TIME_LIMIT,
@@ -324,16 +328,14 @@ window.BES = window.BES || {};
 
   function syncDifficultyUI() {
     const rec = BES.Systems.loadRecords();
-    const hardUnlocked = (rec.bestCleared || 0) >= 3 || state.clearedStages >= 3;
     const hardBtn = document.getElementById("btn-diff-hard");
     if (hardBtn) {
-      hardBtn.classList.toggle("locked", !hardUnlocked);
-      hardBtn.classList.toggle("hard-unlocked", hardUnlocked);
-      hardBtn.innerHTML = hardUnlocked
-        ? '<strong>🔥 어려움 (해금됨)</strong><small>채당 40초 · 강화 인질↑ · 공적 ×1.5</small>'
-        : '<strong>🔒 어려움 (3채 정화 해금)</strong><small>채당 40초 · 강화 인질↑ · 공적 ×1.5</small>';
+      hardBtn.classList.add("locked");
+      hardBtn.classList.remove("hard-unlocked");
+      hardBtn.disabled = true;
+      hardBtn.innerHTML = '<strong>🚧 어려움 (업데이트 예정)</strong><small>보통 모드 밸런스 검증 후 개방 예정</small>';
     }
-    if (!hardUnlocked && selectedDiff === "hard") selectedDiff = "normal";
+    if (selectedDiff === "hard") selectedDiff = "normal";
     document.querySelectorAll(".diff-select-grid .diff-btn").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-diff") === selectedDiff);
     });
@@ -665,6 +667,8 @@ window.BES = window.BES || {};
       BES.Entities.spawnHostage(state, i === 0 ? "melee1" : null);
     }
 
+    if (BES.Entities.initAnimalSlots) BES.Entities.initAnimalSlots(state);
+    state.coreGuideTimer = 1.5;
     BES.Audio.scrollReveal();
     showConceptScroll(stageSpec);
     if (state.building && state.building.bossGimmick) showBossCutin(state.building);
@@ -689,6 +693,8 @@ window.BES = window.BES || {};
     state.chapterMod = null;
     state.branchChoices = [];
     state.branchPickedIdx = 0;
+    state.netSfxQueue = [];
+    state.multiMvpRows = null;
     state.timerActive = false;
     state.timeLeft = C.TIME_LIMIT;
     state.stageTimeLeft = getStageTimeLimit();
@@ -1245,6 +1251,66 @@ window.BES = window.BES || {};
     state.mode = "playing";
   }
 
+  function buildMultiMvpRows() {
+    if (!state.isMulti || !state.players || state.players.length === 0) return null;
+    const rows = state.players.map(function (pl) {
+      const ms = pl.mStats || { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0 };
+      const contrib = Math.max(0, Math.round(ms.dmgDealt * 1 + ms.exorcised * 180 + ms.healed * 3 - ms.karma * 300));
+      return {
+        pid: pl.pid,
+        nick: pl.nick || pl.name,
+        classId: pl.classId,
+        dmgDealt: Math.round(ms.dmgDealt || 0),
+        exorcised: Math.round(ms.exorcised || 0),
+        healed: Math.round(ms.healed || 0),
+        karma: Math.round(ms.karma || 0),
+        contrib: contrib
+      };
+    });
+    rows.sort(function (a, b) { return b.contrib - a.contrib; });
+    return rows;
+  }
+
+  function renderMultiMvpTable(rows) {
+    const box = document.getElementById("go-multi-mvp");
+    if (!box) return;
+    if (!rows || rows.length === 0) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    let maxDmg = 0, maxExo = 0, maxHeal = 0;
+    rows.forEach(function (r) {
+      if (r.dmgDealt > maxDmg) maxDmg = r.dmgDealt;
+      if (r.exorcised > maxExo) maxExo = r.exorcised;
+      if (r.healed > maxHeal) maxHeal = r.healed;
+    });
+    const clsNameMap = { warrior: "무사", gunner: "포수", monk: "파계승" };
+    let trs = "";
+    rows.forEach(function (r, idx) {
+      const badges = [];
+      if (idx === 0 && r.contrib > 0) badges.push('<span class="mvp-badge-tag">👑 MVP</span>');
+      if (r.dmgDealt > 0 && r.dmgDealt === maxDmg) badges.push('<span class="mvp-badge-tag">⚔ 딜왕</span>');
+      if (r.exorcised > 0 && r.exorcised === maxExo) badges.push('<span class="mvp-badge-tag">📿 성불왕</span>');
+      if (r.healed > 0 && r.healed === maxHeal) badges.push('<span class="mvp-badge-tag role-heal">💚 수호자</span>');
+      const dmgCell = r.classId === "monk" ? '<span class="muted">- (인질전담)</span>' : r.dmgDealt.toLocaleString();
+      const healCell = r.healed > 0 ? ('<span class="jade-text">' + r.healed.toLocaleString() + '</span>') : '<span class="muted">-</span>';
+      trs +=
+        '<tr class="' + (idx === 0 ? 'mvp-row-top' : '') + '">' +
+        '<td><strong>' + r.nick + '</strong> <small class="muted">(' + (clsNameMap[r.classId] || r.classId) + ')</small>' + badges.join("") + '</td>' +
+        '<td>' + dmgCell + '</td>' +
+        '<td>' + r.exorcised + '명</td>' +
+        '<td>' + healCell + '</td>' +
+        '<td class="' + (r.karma > 0 ? 'crimson-text' : 'muted') + '">' + r.karma + '회</td>' +
+        '<td class="gold-text"><strong>' + r.contrib.toLocaleString() + '</strong></td>' +
+        '</tr>';
+    });
+    box.innerHTML =
+      '<div class="mvp-title-row"><span>🏆 멀티 협동 기여도 &amp; MVP</span><span class="muted" style="font-weight:400;">피해×1 + 성불×180 + 회복×3 - 업보×300</span></div>' +
+      '<table class="mvp-table"><thead><tr><th>팀원 (직업)</th><th>건물 피해</th><th>인질 성불</th><th>파티 회복</th><th>업보</th><th>기여도</th></tr></thead><tbody>' + trs + '</tbody></table>';
+    box.classList.remove("hidden");
+  }
+
   function showFinalGameOver() {
     state.mode = "gameover";
     modalShop.classList.add("hidden");
@@ -1266,6 +1332,8 @@ window.BES = window.BES || {};
 
     document.getElementById("go-title").textContent =
       saved.isNewBest ? "★ 최고 기록 경신! 5분 퇴마 종료" : "5분 퇴마 작전 종료";
+    const mvpRows = state.isMulti ? (BES.Net.isHost() ? buildMultiMvpRows() : state.multiMvpRows) : null;
+    renderMultiMvpTable(mvpRows);
     renderBuildSummary();
     renderClassRecordsInto("go-class-records");
     const entryBox = document.getElementById("go-arcade-entry");
@@ -1327,6 +1395,24 @@ window.BES = window.BES || {};
         const syns = BES.Systems.getActiveSynergies(state.relics, state.passives);
         return syns.length ? ("<div>시너지 공명: <strong class='gold-text'>" + syns.map(function (s) { return "✦" + s.name; }).join(", ") + "</strong></div>") : "";
       })();
+  }
+
+  function triggerQuickPing(idx) {
+    const qp = (C.QUICK_PINGS || [])[idx];
+    if (!qp || state.mode !== "playing" || state.scene !== "indoor" || !state.player) return;
+    if (state.isMulti && !BES.Net.isHost()) {
+      BES.Net.sendClientAction("quick_ping", { idx: idx });
+      state.player.pingText = qp.icon + " " + qp.text;
+      state.player.pingColor = qp.color;
+      state.player.pingTimer = 2.6;
+      if (BES.Audio.quickPing) BES.Audio.quickPing(idx);
+      return;
+    }
+    state.player.pingText = qp.icon + " " + qp.text;
+    state.player.pingColor = qp.color;
+    state.player.pingTimer = 2.6;
+    if (BES.Audio.quickPing) BES.Audio.quickPing(idx);
+    if (BES.Entities.emitNetSfx) BES.Entities.emitNetSfx(state, "quickPing", idx);
   }
 
   function togglePause() {
@@ -1473,6 +1559,23 @@ window.BES = window.BES || {};
     }
 
     renderPartySlots(p, state.partySize);
+    const qpBar = document.getElementById("quick-ping-bar");
+    if (qpBar) qpBar.classList.toggle("hidden", !(state.isMulti && state.scene === "indoor"));
+    const pingPill = document.getElementById("hud-ping-pill");
+    if (pingPill) {
+      if (state.isMulti && BES.Net && BES.Net.isActive()) {
+        const ms = BES.Net.getPingMs ? BES.Net.getPingMs() : null;
+        if (typeof ms === "number") {
+          const dot = ms <= 60 ? "🟢" : (ms <= 140 ? "🟡" : "🔴");
+          pingPill.textContent = (BES.Net.isHost() ? "👑 " : "") + dot + " " + ms + "ms";
+        } else {
+          pingPill.textContent = BES.Net.isHost() ? "👑 방장" : "🟢 연결됨";
+        }
+        pingPill.classList.remove("hidden");
+      } else {
+        pingPill.classList.add("hidden");
+      }
+    }
 
     // 하단 상태창
     document.getElementById("player-title").textContent = p.level + "단 " + p.name;
@@ -1829,6 +1932,16 @@ window.BES = window.BES || {};
     if (bSmart) { bSmart.textContent = s.smartAim ? "켜짐" : "꺼짐"; bSmart.classList.toggle("active-toggle", s.smartAim); }
     const tm = BES.Input.getState().touchMode;
     if (bVpad) { bVpad.textContent = tm ? "켜짐" : "꺼짐"; bVpad.classList.toggle("active-toggle", tm); }
+    const slBgm = document.getElementById("slider-bgm-vol");
+    const valBgm = document.getElementById("val-bgm-vol");
+    const slSfx = document.getElementById("slider-sfx-vol");
+    const valSfx = document.getElementById("val-sfx-vol");
+    const bv = Math.round((typeof s.bgmVol === "number" ? s.bgmVol : 0.80) * 100);
+    const sv = Math.round((typeof s.sfxVol === "number" ? s.sfxVol : 0.85) * 100);
+    if (slBgm) slBgm.value = String(bv);
+    if (valBgm) valBgm.textContent = bv + "%";
+    if (slSfx) slSfx.value = String(sv);
+    if (valSfx) valSfx.textContent = sv + "%";
     if (topBgm) topBgm.textContent = s.bgmEnabled ? "🎵" : "🔇";
     if (topSfx) topSfx.textContent = s.muted ? "🔇" : "🔊";
   }
@@ -1882,6 +1995,8 @@ window.BES = window.BES || {};
   function applyLoadedSettings() {
     const s = state.settings;
     window.__BES_BINDS = s.keybindings || {};
+    if (BES.Audio.setBgmVolume) BES.Audio.setBgmVolume(typeof s.bgmVol === "number" ? s.bgmVol : 0.80);
+    if (BES.Audio.setSfxVolume) BES.Audio.setSfxVolume(typeof s.sfxVol === "number" ? s.sfxVol : 0.85);
     if (BES.Audio.isMuted() !== s.muted) BES.Audio.toggleMute();
     BES.Audio.setBgmEnabled(s.bgmEnabled);
     selectedClass = s.defaultClass || "warrior";
@@ -1961,10 +2076,34 @@ window.BES = window.BES || {};
       renderKeymapGrid();
     }, true);
     document.getElementById("btn-start-game").addEventListener("click", startNewRun);
+    const modalGuide = document.getElementById("modal-guide");
+    function openGuideModal(tabName) {
+      if (!modalGuide) { showOpening(0); return; }
+      const t = tabName || "combat";
+      modalGuide.querySelectorAll(".guide-tab").forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-gtab") === t);
+      });
+      modalGuide.querySelectorAll(".guide-pane").forEach(function (p) {
+        p.classList.toggle("hidden", p.getAttribute("data-gpane") !== t);
+      });
+      modalGuide.classList.remove("hidden");
+    }
     document.getElementById("btn-open-guide").addEventListener("click", function () {
       BES.Audio.uiClick();
-      showOpening(0);
+      openGuideModal("combat");
     });
+    if (modalGuide) {
+      modalGuide.querySelectorAll(".guide-tab").forEach(function (b) {
+        b.addEventListener("click", function () {
+          BES.Audio.uiClick();
+          openGuideModal(b.getAttribute("data-gtab"));
+        });
+      });
+      const gClose = document.getElementById("btn-guide-close");
+      if (gClose) gClose.addEventListener("click", function () { BES.Audio.uiClick(); modalGuide.classList.add("hidden"); });
+      const gReplay = document.getElementById("btn-guide-story-replay");
+      if (gReplay) gReplay.addEventListener("click", function () { BES.Audio.uiClick(); modalGuide.classList.add("hidden"); showOpening(0); });
+    }
     document.getElementById("btn-opening-skip").addEventListener("click", function () {
       BES.Audio.uiClick();
       closeOpening();
@@ -2097,6 +2236,28 @@ window.BES = window.BES || {};
       BES.Systems.saveSettings(state.settings);
       syncSettingsUI();
     });
+    const slBgmEl = document.getElementById("slider-bgm-vol");
+    if (slBgmEl) slBgmEl.addEventListener("input", function () {
+      const v = Math.max(0, Math.min(1, Number(slBgmEl.value) / 100));
+      state.settings.bgmVol = v;
+      if (BES.Audio.setBgmVolume) BES.Audio.setBgmVolume(v);
+      BES.Systems.saveSettings(state.settings);
+      syncSettingsUI();
+    });
+    const slSfxEl = document.getElementById("slider-sfx-vol");
+    if (slSfxEl) slSfxEl.addEventListener("input", function () {
+      const v = Math.max(0, Math.min(1, Number(slSfxEl.value) / 100));
+      state.settings.sfxVol = v;
+      if (BES.Audio.setSfxVolume) BES.Audio.setSfxVolume(v);
+      BES.Systems.saveSettings(state.settings);
+      syncSettingsUI();
+    });
+    if (slSfxEl) slSfxEl.addEventListener("change", function () { BES.Audio.uiClick(); });
+    document.querySelectorAll(".qping-btn").forEach(function (qb) {
+      qb.addEventListener("click", function () {
+        triggerQuickPing(parseInt(qb.getAttribute("data-ping"), 10) || 0);
+      });
+    });
     document.getElementById("btn-set-smartaim").addEventListener("click", function () {
       BES.Audio.uiClick();
       state.settings.smartAim = !state.settings.smartAim;
@@ -2206,6 +2367,12 @@ window.BES = window.BES || {};
         }
         if (e.code === "Escape") {
           if (state.mode === "playing" || state.mode === "paused") { togglePause(); return true; }
+        }
+        if (state.mode === "playing" && state.scene === "indoor" && state.isMulti) {
+          if (e.key >= "1" && e.key <= "4") {
+            triggerQuickPing(parseInt(e.key, 10) - 1);
+            return true;
+          }
         }
         if (state.mode === "shop") {
           if (e.code === "Enter" || (e.code === "Space" && state.player && state.player.soulStones <= 0)) { respawnFromShop(); return true; }
@@ -2367,6 +2534,8 @@ window.BES = window.BES || {};
     state.chapterMod = null;
     state.branchChoices = [];
     state.branchPickedIdx = 0;
+    state.netSfxQueue = [];
+    state.multiMvpRows = null;
     state.timerActive = true;
     state.timeLeft = C.TIME_LIMIT;
     state.stageTimeLeft = getStageTimeLimit();
@@ -2486,6 +2655,8 @@ window.BES = window.BES || {};
     for (let i = 0; i < stageSpec.initialSpawn; i++) {
       BES.Entities.spawnHostage(state, i === 0 ? "melee1" : null);
     }
+    if (BES.Entities.initAnimalSlots) BES.Entities.initAnimalSlots(state);
+    state.coreGuideTimer = 1.5;
     BES.Audio.scrollReveal();
     showConceptScroll(stageSpec);
     if (state.building.bossGimmick) showBossCutin(state.building);
@@ -2647,6 +2818,9 @@ window.BES = window.BES || {};
           moktakVisual: Math.round((pl.moktakVisual || 0) * 100) / 100,
           monkKarmaCount: pl.monkKarmaCount || 0, monkKarmaReady: !!pl.monkKarmaReady,
           shieldGuardCd: Math.round((pl.shieldGuardCd || 0) * 10) / 10,
+          pingText: pl.pingTimer > 0 ? (pl.pingText || "") : "",
+          pingColor: pl.pingColor || "#ffe26a",
+          pingTimer: Math.round((pl.pingTimer || 0) * 10) / 10,
           upgrades: pl.upgrades, equip: pl.equip
         };
       }),
@@ -2657,7 +2831,7 @@ window.BES = window.BES || {};
           facingAngle: Math.round((h.facingAngle || 0) * 100) / 100,
           stunTimer: h.stunTimer > 0 ? 1 : 0, bindTimer: h.bindTimer > 0 ? 1 : 0,
           fearTimer: h.fearTimer > 0 ? 1 : 0,
-          talismanHp: h.talismanHp, talismanMaxHp: h.talismanMaxHp,
+          talismanHp: h.talismanHp, talismanMaxHp: h.talismanMaxHp, isAnimal: !!h.isAnimal, imprintedNick: h.imprintedNick || "",
           lungePhase: h.lungePhase || "none",
           lungeTimer: Math.round((h.lungeTimer || 0) * 100) / 100,
           lungeMaxWindup: h.lungeMaxWindup || 0.3,
@@ -2698,7 +2872,8 @@ window.BES = window.BES || {};
       }),
       floatTexts: state.floatTexts.slice(-10).map(function (ft) {
         return { id: ft.id || 0, x: Math.round(ft.x), y: Math.round(ft.y), text: ft.text, color: ft.color, big: !!ft.big };
-      })
+      }),
+      sfxQueue: (state.netSfxQueue || []).slice(-10)
     };
   }
 
@@ -2860,6 +3035,13 @@ window.BES = window.BES || {};
         local.moktakVisual = Math.max(local.moktakVisual || 0, sp.moktakVisual || 0);
         local.monkKarmaCount = sp.monkKarmaCount || 0; local.monkKarmaReady = !!sp.monkKarmaReady;
         local.shieldGuardCd = sp.shieldGuardCd || 0;
+        if (sp.pingTimer > 0 && sp.pingText) {
+          local.pingText = sp.pingText;
+          local.pingColor = sp.pingColor || "#ffe26a";
+          local.pingTimer = sp.pingTimer;
+        } else if (!isMe) {
+          local.pingTimer = 0;
+        }
         if (sp.upgrades) local.upgrades = sp.upgrades;
         if (sp.equip) local.equip = sp.equip;
         if (isMe) {
@@ -2910,7 +3092,18 @@ window.BES = window.BES || {};
         }
       }
     }
+    if (sn.sfxQueue && sn.sfxQueue.length > 0) {
+      if (!state._seenSfxIds) state._seenSfxIds = {};
+      for (let si = 0; si < sn.sfxQueue.length; si++) {
+        const sx = sn.sfxQueue[si];
+        if (sx && sx.id && !state._seenSfxIds[sx.id]) {
+          state._seenSfxIds[sx.id] = true;
+          if (BES.Audio && BES.Audio.playNetSfx) BES.Audio.playNetSfx(sx.key, sx.arg);
+        }
+      }
+    }
     if (needCamReset && state.building) {
+      state.coreGuideTimer = 1.5;
       const fx = state.player ? state.player.x : state.building.entrySpawnPos.x;
       const fy = state.player ? state.player.y : state.building.entrySpawnPos.y;
       BES.Camera.reset(state.building.worldW, state.building.worldH, fx, fy);
@@ -2964,7 +3157,16 @@ window.BES = window.BES || {};
       onClientAction: function (rpid, action, payload) {
         const rp = state.players.find(function (x) { return x.pid === rpid; });
         if (!rp) return;
-        if (action === "shop_buy") {
+        if (action === "quick_ping") {
+          const qp = (C.QUICK_PINGS || [])[payload.idx];
+          if (qp) {
+            rp.pingText = qp.icon + " " + qp.text;
+            rp.pingColor = qp.color;
+            rp.pingTimer = 2.6;
+            if (BES.Audio.quickPing) BES.Audio.quickPing(payload.idx);
+            if (BES.Entities.emitNetSfx) BES.Entities.emitNetSfx(state, "quickPing", payload.idx);
+          }
+        } else if (action === "shop_buy") {
           buyShopItemFor(rp, payload.itemId);
         } else if (action === "shop_equip") {
           const savedP = state.player, savedEq = state.equip, savedUp = state.upgrades;
@@ -3011,6 +3213,7 @@ window.BES = window.BES || {};
         } else if (ev === "game_over") {
           state.clearedStages = payload.cleared || state.clearedStages;
           state.highestReach = payload.reach || state.highestReach;
+          state.multiMvpRows = payload.mvpRows || null;
           showFinalGameOver();
         }
       },
@@ -3224,6 +3427,7 @@ window.BES = window.BES || {};
       if (pl.hurtFlash > 0) pl.hurtFlash = Math.max(0, pl.hurtFlash - dt);
       if (pl.beadPunchVisual > 0) pl.beadPunchVisual = Math.max(0, pl.beadPunchVisual - dt);
       if (pl.moktakVisual > 0) pl.moktakVisual = Math.max(0, pl.moktakVisual - dt);
+      if (pl.pingTimer > 0) pl.pingTimer = Math.max(0, pl.pingTimer - dt);
     }
     // 인질·투사체·플로팅 텍스트 60fps 보간
     for (let i = 0; i < state.hostages.length; i++) {
@@ -3290,6 +3494,7 @@ window.BES = window.BES || {};
     if (state.shake > 0) state.shake = Math.max(0, state.shake - rawDt * 26);
     if (state.zoomPulse > 0) state.zoomPulse = Math.max(0, state.zoomPulse - rawDt * 9.5);
     if (state.chromaTimer > 0) state.chromaTimer = Math.max(0, state.chromaTimer - rawDt);
+    if (state.coreGuideTimer > 0) state.coreGuideTimer = Math.max(0, state.coreGuideTimer - rawDt);
 
     // 10분 전체 시계 (실내 전투 및 사망 팝업 영혼상점 중 계속 진행) + 채별 1분 시계 (실내 전투 중 진행)
     if (state.timerActive && state.scene === "indoor" && state.purifyAnim <= 0 && !(state.bossLootTimer > 0) && (state.mode === "playing" || state.mode === "shop")) {
@@ -3300,7 +3505,7 @@ window.BES = window.BES || {};
         if (state.timeLeft <= 0) {
           state.timeLeft = 0;
           if (state.isMulti && BES.Net.isHost()) {
-            BES.Net.sendHostEvent("game_over", { cleared: state.clearedStages, reach: state.highestReach });
+            BES.Net.sendHostEvent("game_over", { cleared: state.clearedStages, reach: state.highestReach, mvpRows: buildMultiMvpRows() });
             BES.Net.sendEndGame();
           }
           showFinalGameOver();
@@ -3431,6 +3636,20 @@ window.BES = window.BES || {};
     } else if (params.get("multi") === "1") {
       setTimeout(function () { openLobbyModal(true, "lan", null); }, 250);
     }
+  }
+  const verBadgeEl = document.getElementById("title-version-badge");
+  if (verBadgeEl && C.VERSION) verBadgeEl.textContent = C.VERSION;
+  const lobbyNickEl = document.getElementById("lobby-nick");
+  if (lobbyNickEl) {
+    const savedNick = state.settings && state.settings.lobbyNick;
+    lobbyNickEl.value = savedNick || ("퇴마사-" + String(Math.floor(100 + Math.random() * 900)));
+    lobbyNickEl.addEventListener("change", function () {
+      const v = (lobbyNickEl.value || "").trim().slice(0, 10);
+      if (v) {
+        state.settings.lobbyNick = v;
+        BES.Systems.saveSettings(state.settings);
+      }
+    });
   }
   renderBestRecordsOnTitle();
   try {

@@ -35,6 +35,27 @@ BES.Net = (function () {
   let remoteInputs = {};
   let lastInputSent = 0;
   let lastSnapSent = 0;
+  let pingMs = null;
+  let pingTimer = null;
+
+  function stopPingLoop() {
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    pingMs = null;
+  }
+
+  function startPingLoop() {
+    stopPingLoop();
+    pingTimer = setInterval(function () {
+      if (!connected) return;
+      if (transport === "ws") {
+        sendRaw({ type: "net_ping", ts: Date.now() });
+      } else if (transport === "p2p" && !isHost) {
+        sendRaw({ type: "net_ping", ts: Date.now() });
+      } else if (transport === "p2p" && isHost && p2pRoom) {
+        p2pBroadcast({ type: "net_ping_host", ts: Date.now() }, 1);
+      }
+    }, 2000);
+  }
 
   function getClientKey() {
     const k = "seongbul_lan_client_key";
@@ -150,6 +171,10 @@ BES.Net = (function () {
       if (handlers.onPeerLeft) handlers.onPeerLeft(msg.pid);
     } else if (t === "host_left") {
       if (handlers.onHostLeft) handlers.onHostLeft(msg.newHostId);
+    } else if (t === "net_pong") {
+      if (typeof msg.ts === "number") pingMs = Math.max(1, Math.min(999, Date.now() - msg.ts));
+    } else if (t === "net_ping_host" && transport === "p2p" && !isHost) {
+      sendRaw({ type: "net_pong_host", ts: msg.ts });
     } else if (t === "error") {
       if (handlers.onError) handlers.onError(msg.msg || "서버 오류");
     }
@@ -181,6 +206,7 @@ BES.Net = (function () {
       connected = true;
       active = true;
       remoteInputs = {};
+      startPingLoop();
       if (handlers.onOpen) handlers.onOpen(url);
     };
     mySocket.onmessage = function (ev) {
@@ -331,6 +357,7 @@ BES.Net = (function () {
           }
         }
       };
+      startPingLoop();
       if (handlers.onOpen) handlers.onOpen("p2p:" + roomCode);
       if (handlers.onWelcome) handlers.onWelcome(1, true);
       p2pBroadcastLobby();
@@ -400,6 +427,10 @@ BES.Net = (function () {
           p2pBroadcastLobby();
         } else if (mtype === "input") {
           mergeRemoteInput(cpid, msg);
+        } else if (mtype === "net_ping") {
+          p2pSendTo(cpid, { type: "net_pong", ts: msg.ts });
+        } else if (mtype === "net_pong_host") {
+          if (typeof msg.ts === "number") pingMs = Math.max(1, Math.min(999, Date.now() - msg.ts));
         } else if (mtype === "client_action") {
           if (handlers.onClientAction) handlers.onClientAction(cpid, msg.action, msg.payload || {});
         }
@@ -477,6 +508,7 @@ BES.Net = (function () {
         active = true;
         isHost = false;
         remoteInputs = {};
+        startPingLoop();
         if (handlers.onOpen) handlers.onOpen("p2p:" + code);
       });
       conn.on("data", function (raw) {
@@ -515,6 +547,7 @@ BES.Net = (function () {
   }
 
   function disconnect() {
+    stopPingLoop();
     if (p2pJoinTimer) { clearTimeout(p2pJoinTimer); p2pJoinTimer = null; }
     if (ws) {
       const old = ws;
@@ -684,6 +717,7 @@ BES.Net = (function () {
     getDefaultWsUrl: getDefaultWsUrl,
     getTransport: function () { return transport; },
     getRoomCode: function () { return roomCode; },
+    getPingMs: function () { return pingMs; },
     isActive: function () { return active && connected; },
     isHost: function () { return isHost; },
     getPid: function () { return pid; },

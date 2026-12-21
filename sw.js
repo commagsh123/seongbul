@@ -1,5 +1,5 @@
-/* 성불시켜드립니다 v2.7.1 PWA Service Worker (오프라인 싱글플레이 지원) */
-const CACHE_NAME = "seongbul-cache-v2.7.1";
+/* 성불시켜드립니다 v2.7.3 PWA Service Worker (오프라인 싱글플레이 지원) */
+const CACHE_NAME = "seongbul-cache-v2.7.3";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -32,6 +32,8 @@ const PRECACHE_URLS = [
   "./assets/sprites/equip_shotgun.png",
   "./assets/sprites/equip_spear.png",
   "./assets/sprites/hostage_lucky1_f.png",
+  "./assets/sprites/hostage_dog1_f.png",
+  "./assets/sprites/hostage_bird1_f.png",
   "./assets/sprites/hostage_melee1_f.png",
   "./assets/sprites/hostage_melee2_b.png",
   "./assets/sprites/hostage_melee2_f.png",
