@@ -105,8 +105,10 @@ BES.MapBuilder = (function () {
     const maxHp = Math.round(stageSpec.coreHpBase * diffCfg.coreHpMult * stageSpec.partySize * chHpMult);
 
     // v2.7.1 일반 채 악령핵 위치 랜덤 전술 프리셋 (5곳 중 택1 · 정문 안전거리 보장)
+    // v2.7.7 거울의 방 보스도 입장 순간부터 3곳(중앙·좌상·우상) 중 완전 랜덤 배치!
     let coreCx = cx;
     let coreCy = cy;
+    let mirrorCloneSpots = [];
     if (!isBoss) {
       const presets = [
         { x: cx, y: cy },
@@ -118,6 +120,21 @@ BES.MapBuilder = (function () {
       const pick = presets[Math.floor(rng() * presets.length)];
       coreCx = pick.x;
       coreCy = pick.y;
+    } else if (bossGimmick === "mirror_room") {
+      const offX = Math.round(Math.min(260, innerW * 0.24));
+      const offY = Math.round(Math.min(115, innerH * 0.16));
+      const spots = [
+        { x: cx, y: cy + Math.round(offY * 0.45) },
+        { x: cx - offX, y: cy - offY },
+        { x: cx + offX, y: cy - offY }
+      ];
+      for (let si = spots.length - 1; si > 0; si--) {
+        const sj = Math.floor(rng() * (si + 1));
+        const tmp = spots[si]; spots[si] = spots[sj]; spots[sj] = tmp;
+      }
+      coreCx = spots[0].x;
+      coreCy = spots[0].y;
+      mirrorCloneSpots = [spots[1], spots[2]];
     }
 
     // 중앙(또는 전술 위치) 악령핵 (피해 100%, 성불부적 드랍)
@@ -442,12 +459,9 @@ BES.MapBuilder = (function () {
       mirrorShield: mirrorShield,
       mirrorClones: (function () {
         if (bossGimmick !== "mirror_room") return [];
-        const offX = Math.round(Math.min(260, innerW * 0.24));
-        const offY = Math.round(Math.min(115, innerH * 0.16));
-        return [
-          { kind: "mirror_clone", x: cx - offX - 44, y: cy - offY - 44, w: 88, h: 88, cx: cx - offX, cy: cy - offY, alive: true, hitFlash: 0 },
-          { kind: "mirror_clone", x: cx + offX - 44, y: cy - offY - 44, w: 88, h: 88, cx: cx + offX, cy: cy - offY, alive: true, hitFlash: 0 }
-        ];
+        return mirrorCloneSpots.map(function (sp) {
+          return { kind: "mirror_clone", x: sp.x - 44, y: sp.y - 44, w: 88, h: 88, cx: sp.x, cy: sp.y, alive: true, hitFlash: 0 };
+        });
       })(),
       mirrorShuffleTimer: 13.0,
       eyeState: "closed",

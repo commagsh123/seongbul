@@ -46,7 +46,7 @@ BES.Camera = (function () {
     if (!state.coreGuideTimer || state.coreGuideTimer <= 0) return;
     const b = state.building;
     const p = state.player;
-    if (!b || !p) return;
+    if (!b || !p || b.bossGimmick === "mirror_room") return;
     const fade = Math.min(1, state.coreGuideTimer / 0.45);
     const sc = worldToScreen(b.core.cx, b.core.cy);
     const ps = worldToScreen(p.x, p.y);
