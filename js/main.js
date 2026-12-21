@@ -2053,8 +2053,11 @@ window.BES = window.BES || {};
 
   function openHofModal(tabName, forceFetch) {
     BES.Audio.uiClick();
-    if (tabName) currentHofTab = tabName;
-    modalHof.classList.remove("hidden");
+    if (typeof tabName === "string" && (tabName === "online" || tabName === "local")) {
+      currentHofTab = tabName;
+    }
+    const hofEl = document.getElementById("modal-hof");
+    if (hofEl) hofEl.classList.remove("hidden");
     refreshHofModal(forceFetch !== false);
   }
 
@@ -2314,7 +2317,7 @@ window.BES = window.BES || {};
 
     document.getElementById("btn-go-retry").addEventListener("click", startNewRun);
     document.getElementById("btn-go-home").addEventListener("click", returnToTitle);
-    document.getElementById("btn-go-hof").addEventListener("click", openHofModal);
+    document.getElementById("btn-go-hof").addEventListener("click", function () { openHofModal("online", true); });
     document.querySelectorAll(".diff-select-grid .diff-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
         if (btn.classList.contains("locked")) {
@@ -2338,7 +2341,7 @@ window.BES = window.BES || {};
         renderCodex(tb.getAttribute("data-tab"));
       });
     });
-    document.getElementById("btn-open-hof").addEventListener("click", openHofModal);
+    document.getElementById("btn-open-hof").addEventListener("click", function () { openHofModal("online", true); });
     document.getElementById("btn-hof-close").addEventListener("click", function () {
       BES.Audio.uiClick();
       document.getElementById("modal-hof").classList.add("hidden");
@@ -3836,7 +3839,7 @@ window.BES = window.BES || {};
     if (!dailyBtn || !dailyLbl) return;
     const dk = (BES.RNG && BES.RNG.getTodayKey) ? BES.RNG.getTodayKey() : "";
     dailyBtn.classList.toggle("active", dailyChallengeOn);
-    dailyLbl.textContent = "📅 오늘의 퇴마 (" + dk + "): " + (dailyChallengeOn ? "켜짐 ✓" : "꺼짐");
+    dailyLbl.textContent = "📅 오늘의 퇴마 (일일 경쟁전 · " + dk + "): " + (dailyChallengeOn ? "켜짐 ✓" : "꺼짐");
   }
   if (dailyBtn) {
     syncDailyToggleUI();
