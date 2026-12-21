@@ -767,6 +767,18 @@ BES.Audio = (function () {
       BES.Assets.decodeAudio(key, c);
       return false;
     },
+    dogBark: function () {
+      // 저주받은 개 돌진 예고: 짧고 날카로운 짖는 소리
+      tone(340, 0.08, "sawtooth", 0.095, 195, 0, 0.28);
+      tone(520, 0.06, "triangle", 0.065, 290, 0.01, 0.25);
+      noise(0.055, 0.055, 0, 0.20);
+    },
+    coopExorcise: function () {
+      // 멀티 협동 성불: 경쾌한 옥빛·황금 3화음
+      tone(659.25, 0.11, "triangle", 0.095, 880.0, 0, 0.65);
+      tone(987.77, 0.15, "sine", 0.085, 1318.5, 0.045, 0.72);
+      tone(1567.98, 0.22, "sine", 0.070, 1560.0, 0.095, 0.80);
+    },
     glassShatter: function () {
       // 거울 환영 파쇄: 경쾌한 유리 와장창 파열음
       tone(2489.0, 0.08, "triangle", 0.11, 1661.2, 0, 0.72);

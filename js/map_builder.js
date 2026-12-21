@@ -63,6 +63,8 @@ BES.MapBuilder = (function () {
   // ---------------------------------------------------------
   function createIndoorBuilding(stageSpec, diffCfg, opts) {
     const o = opts || {};
+    if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("BUILD_" + stageSpec.num + "_" + stageSpec.partySize);
+    const rng = (BES.RNG && BES.RNG.isDaily()) ? BES.RNG.next : Math.random;
     const arSpec = stageSpec.arenaSpec;
     const worldW = arSpec.worldW;
     const worldH = arSpec.worldH;
@@ -94,7 +96,7 @@ BES.MapBuilder = (function () {
         const pool = (C.BOSS_GIMMICKS || ["seal_pillars", "moving_core", "mirror_room"]).filter(function (g) {
           return g !== o.lastBossGimmick;
         });
-        bossGimmick = pool[Math.floor(Math.random() * pool.length)] || "seal_pillars";
+        bossGimmick = pool[Math.floor(rng() * pool.length)] || "seal_pillars";
       }
     }
 
@@ -111,9 +113,9 @@ BES.MapBuilder = (function () {
         { x: cx, y: Math.round(arena.top + innerH * 0.30) },
         { x: Math.round(arena.left + innerW * 0.30), y: Math.round(cy - innerH * 0.05) },
         { x: Math.round(arena.right - innerW * 0.30), y: Math.round(cy - innerH * 0.05) },
-        { x: Math.round(cx + (Math.random() < 0.5 ? -1 : 1) * innerW * 0.21), y: Math.round(arena.top + innerH * 0.33) }
+        { x: Math.round(cx + (rng() < 0.5 ? -1 : 1) * innerW * 0.21), y: Math.round(arena.top + innerH * 0.33) }
       ];
-      const pick = presets[Math.floor(Math.random() * presets.length)];
+      const pick = presets[Math.floor(rng() * presets.length)];
       coreCx = pick.x;
       coreCy = pick.y;
     }
@@ -137,9 +139,9 @@ BES.MapBuilder = (function () {
     let mirrorShield = null;
     if (!isBoss && stageSpec.num >= 2) {
       const mirrorProb = Math.min(0.75, 0.25 + (stageSpec.num - 2) * 0.10);
-      if (Math.random() < mirrorProb) {
+      if (rng() < mirrorProb) {
         const sides = ["N", "S", "E", "W"];
-        const side = sides[Math.floor(Math.random() * sides.length)];
+        const side = sides[Math.floor(rng() * sides.length)];
         const off = 56;
         let mx = coreCx, my = coreCy, mw = 86, mh = 16;
         if (side === "N") { my = coreCy - off; mw = 86; mh = 16; }
@@ -201,22 +203,22 @@ BES.MapBuilder = (function () {
     let pIdx = 1;
     if (isBoss) {
       const targetCount = pairs * 2;
-      const layoutMode = ["corridor", "diamond", "asymmetric"][Math.floor(Math.random() * 3)];
+      const layoutMode = ["corridor", "diamond", "asymmetric"][Math.floor(rng() * 3)];
       if (layoutMode === "diamond") {
         const rx = innerW * 0.30;
         const ry = innerH * 0.30;
-        const rotOff = Math.random() * Math.PI * 0.5;
+        const rotOff = rng() * Math.PI * 0.5;
         for (let i = 0; i < targetCount; i++) {
           const a = rotOff + (Math.PI * 2 * i) / targetCount;
-          const jx = (Math.random() - 0.5) * 44;
-          const jy = (Math.random() - 0.5) * 34;
+          const jx = (rng() - 0.5) * 44;
+          const jy = (rng() - 0.5) * 34;
           tryAddPillar(cx + Math.cos(a) * rx + jx - pw / 2, cy + Math.sin(a) * ry + jy - ph / 2, pIdx++);
         }
       } else if (layoutMode === "asymmetric") {
         for (let i = 0; i < targetCount; i++) {
           for (let tries = 0; tries < 25; tries++) {
-            const rx = arena.left + 110 + Math.random() * (innerW - 220 - pw);
-            const ry = arena.top + 74 + Math.random() * (innerH - 170 - ph);
+            const rx = arena.left + 110 + rng() * (innerW - 220 - pw);
+            const ry = arena.top + 74 + rng() * (innerH - 170 - ph);
             if (Math.hypot(rx + pw / 2 - coreCx, ry + ph * 0.65 - coreCy) < 150) continue;
             if (Math.hypot(rx + pw / 2 - cx, ry + ph * 0.65 - (arena.bottom - 58)) < 120) continue;
             const prevLen = pillars.length;
@@ -229,8 +231,8 @@ BES.MapBuilder = (function () {
           const t = pairs === 1 ? 0.5 : i / (pairs - 1);
           const basePx = Math.round(arena.left + marginX + usableW * t - pw / 2);
           const nudge = Math.abs(basePx + pw / 2 - cx) < 76 ? (basePx + pw / 2 < cx ? -68 : 68) : 0;
-          tryAddPillar(basePx + nudge + (Math.random() - 0.5) * 54, topRowY + (Math.random() - 0.5) * 48, pIdx++);
-          tryAddPillar(basePx + nudge + (Math.random() - 0.5) * 54, botRowY + (Math.random() - 0.5) * 48, pIdx++);
+          tryAddPillar(basePx + nudge + (rng() - 0.5) * 54, topRowY + (rng() - 0.5) * 48, pIdx++);
+          tryAddPillar(basePx + nudge + (rng() - 0.5) * 54, botRowY + (rng() - 0.5) * 48, pIdx++);
         }
       }
       // 만약 랜덤 충돌로 기둥이 2개 미만이면 안전 폴백
@@ -253,7 +255,7 @@ BES.MapBuilder = (function () {
       const sHp = Math.max(90, Math.round(maxHp * 0.14));
       const idxs = pillars.map(function (_, i) { return i; });
       for (let i = idxs.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(rng() * (i + 1));
         const tmp = idxs[i]; idxs[i] = idxs[j]; idxs[j] = tmp;
       }
       const sealCount = Math.min(pillars.length, stageSpec.partySize >= 4 ? 3 : 2);
@@ -354,8 +356,8 @@ BES.MapBuilder = (function () {
         for (let ci = 0; ci < count; ci++) {
           let chosen = null;
           for (let tries = 0; tries < 60; tries++) {
-            const rx = Math.round(arena.left + padX + Math.random() * (innerW - padX * 2));
-            const ry = Math.round(arena.top + padY + Math.random() * (innerH - padY * 2));
+            const rx = Math.round(arena.left + padX + rng() * (innerW - padX * 2));
+            const ry = Math.round(arena.top + padY + rng() * (innerH - padY * 2));
             if (Math.hypot(rx - coreCx, ry - coreCy) < 156) continue;
             if (Math.hypot(rx - cx, ry - (arena.bottom - 58)) < 120) continue;
             let clash = false;
@@ -378,7 +380,7 @@ BES.MapBuilder = (function () {
           if (!chosen) {
             chosen = {
               x: ci % 2 === 0 ? arena.left + 76 : arena.right - 76,
-              y: Math.round(arena.top + 110 + Math.random() * Math.max(80, innerH - 220))
+              y: Math.round(arena.top + 110 + rng() * Math.max(80, innerH - 220))
             };
           }
           const nearCore = Math.hypot(chosen.x - coreCx, chosen.y - coreCy) < 255;
@@ -394,8 +396,8 @@ BES.MapBuilder = (function () {
         if (isBoss) return null;
         const padX = 82, padY = 74;
         for (let tries = 0; tries < 60; tries++) {
-          const rx = Math.round(arena.left + padX + Math.random() * (innerW - padX * 2));
-          const ry = Math.round(arena.top + padY + Math.random() * (innerH - padY * 2));
+          const rx = Math.round(arena.left + padX + rng() * (innerW - padX * 2));
+          const ry = Math.round(arena.top + padY + rng() * (innerH - padY * 2));
           if (Math.hypot(rx - coreCx, ry - coreCy) < 174) continue;
           if (Math.hypot(rx - cx, ry - (arena.bottom - 58)) < 130) continue;
           let clash = false;
@@ -415,8 +417,8 @@ BES.MapBuilder = (function () {
       bell: (function () {
         const padX = 72, padY = 64;
         for (let tries = 0; tries < 60; tries++) {
-          const rx = Math.round(arena.left + padX + Math.random() * (innerW - padX * 2));
-          const ry = Math.round(arena.top + padY + Math.random() * (innerH - padY * 2));
+          const rx = Math.round(arena.left + padX + rng() * (innerW - padX * 2));
+          const ry = Math.round(arena.top + padY + rng() * (innerH - padY * 2));
           if (Math.hypot(rx - coreCx, ry - coreCy) < 178) continue;
           if (Math.hypot(rx - cx, ry - (arena.bottom - 58)) < 130) continue;
           let clash = false;
@@ -451,7 +453,7 @@ BES.MapBuilder = (function () {
       eyeState: "closed",
       eyeTimer: 12.0,
       eyeHitDuringOpen: false,
-      luckyTimer: 10.0 + Math.random() * 14.0,
+      luckyTimer: 10.0 + rng() * 14.0,
       luckySpawned: 0,
       coreMoveTimer: 10.5,
       coreTelegraph: 0,

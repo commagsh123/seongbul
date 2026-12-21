@@ -26,7 +26,7 @@ BES.Entities = (function () {
 
   function ensureMStats(pl) {
     if (!pl) return null;
-    if (!pl.mStats) pl.mStats = { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0 };
+    if (!pl.mStats) pl.mStats = { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0, coop: 0 };
     return pl.mStats;
   }
 
@@ -176,7 +176,7 @@ BES.Entities = (function () {
       nick: cls.name,
       dead: false,
       deaths: 0,
-      mStats: { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0 },
+      mStats: { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0, coop: 0 },
       _buf: { dash: 0, talisman: 0, tacticalF: 0, skillQ: 0, consumable: 0, reload: 0, swapWeapon: 0 },
       pingText: "",
       pingColor: "#ffe26a",
@@ -818,6 +818,12 @@ BES.Entities = (function () {
     if (!b || !slot) return null;
     const A = b.arena;
     const spec = C.HOSTAGE_TYPES[slot.typeId] || C.HOSTAGE_TYPES.dog1;
+    // v2.7.5 스테이지 비례 성장 보정 (체력/공격력 단계 상승 · 이속은 +15% 상한으로 피로감 억제)
+    const stIdx = Math.max(0, (b.stageNum || 2) - 2);
+    const scaledHp = Math.round(spec.hp * (1 + stIdx * 0.16));
+    const scaledAtk = Math.round(spec.atk * (1 + stIdx * 0.12));
+    const scaledSpd = Math.round(spec.spd * Math.min(1.15, 1 + stIdx * 0.03));
+
     let sx = b.cx, sy = b.cy;
     for (let tries = 0; tries < 24; tries++) {
       const rx = A.left + 76 + Math.random() * Math.max(80, (A.right - A.left) - 152);
@@ -842,9 +848,9 @@ BES.Entities = (function () {
       talismanHp: 1,
       x: sx, y: sy,
       r: spec.id === "bird1" ? 11 : 13,
-      hp: spec.hp, maxHp: spec.hp,
-      atk: spec.atk, def: spec.def,
-      baseSpd: spec.spd, spd: spec.spd,
+      hp: scaledHp, maxHp: scaledHp,
+      atk: scaledAtk, def: spec.def,
+      baseSpd: scaledSpd, spd: scaledSpd,
       aspd: spec.aspd, reach: spec.reach,
       hasWeapon: false, hasArmor: false, hasJar: false,
       breakMode: null, score: spec.score, exp: spec.exp,
@@ -862,6 +868,11 @@ BES.Entities = (function () {
       slowTimer: 0,
       bindTimer: 0,
       hurtFlash: 0,
+      dogCycle: 0,
+      dogWarn: false,
+      dogDash: false,
+      dogBarkPlayed: false,
+      retreatTimer: 0,
       lungeState: "none",
       lungeTimer: 0,
       lungeVx: 0, lungeVy: 0
@@ -877,19 +888,18 @@ BES.Entities = (function () {
     b.animalSlots = [];
     b.animalDelayTimer = 0;
     b.animalsSpawned = false;
-    // v2.7.4: 1채는 적응 구간, 2채부터 등장 (최대 5마리 · 입장 3.5초 뒤 소환)
+    // v2.7.5: 2채부터 스테이지·인원수 무관 1마리 고정 (입장 3.5초 뒤 소환 · 성불 시 5초 뒤 재소환)
     if ((b.stageNum || 1) < 2) return;
-    const count = Math.min(5, Math.max(1, (b.stageNum || 2) - 1));
-    for (let i = 0; i < count; i++) {
-      const typeId = (i % 2 === 0) ? (Math.random() < 0.5 ? "dog1" : "bird1") : (b.animalSlots[i - 1].typeId === "dog1" ? "bird1" : "dog1");
-      b.animalSlots.push({
-        slotId: i + 1,
-        typeId: typeId,
-        imprintedPid: null,
-        imprintedNick: "",
-        firstDropDone: false
-      });
-    }
+    const rngVal = (BES.RNG && BES.RNG.isDaily()) ? BES.RNG.next() : Math.random();
+    const typeId = rngVal < 0.5 ? "dog1" : "bird1";
+    b.animalSlots.push({
+      slotId: 1,
+      typeId: typeId,
+      imprintedPid: null,
+      imprintedNick: "",
+      firstDropDone: false,
+      respawnTimer: 0
+    });
     b.animalDelayTimer = 3.5;
   }
 
@@ -931,15 +941,28 @@ BES.Entities = (function () {
 
     state.combo += 1;
     const cMult = getComboMult(state.combo);
+    const isCoopExo = !!(state.isMulti && h.assistTimer > 0 && h.assistPid && actorPid && h.assistPid !== actorPid && viaLabel !== "일괄 성불!" && viaLabel !== "주작 성불!");
     const chScoreMult = (state.chapterMod && state.chapterMod.id === "blood_hunt") ? 1.35 : 1.0;
-    const scoreGain = Math.round(h.score * cMult * chScoreMult);
+    const scoreGain = Math.round(h.score * cMult * chScoreMult * (isCoopExo ? 1.5 : 1.0));
 
     state.stats.stageExorcised += 1;
     state.stats.totalExorcised += 1;
     if (viaLabel !== "일괄 성불!" && viaLabel !== "주작 성불!") {
       const actorP = findPlayerByPid(state, actorPid);
       const msActor = ensureMStats(actorP);
-      if (msActor) msActor.exorcised += 1;
+      if (msActor) {
+        msActor.exorcised += 1;
+        if (isCoopExo) msActor.coop = (msActor.coop || 0) + 1;
+      }
+      if (isCoopExo) {
+        const assistP = findPlayerByPid(state, h.assistPid);
+        const msAssist = ensureMStats(assistP);
+        if (msAssist) msAssist.coop = (msAssist.coop || 0) + 1;
+        if (BES.Audio.coopExorcise) BES.Audio.coopExorcise();
+        emitNetSfx(state, "coopExorcise");
+        state.rings.push({ x: h.x, y: h.y, r: 8, maxR: 72, color: "#67e8ff", life: 0.38, maxLife: 0.38 });
+        addFloatText(state, h.x, h.y - 44, "⚡ 협동 성불! (+50%)", "#67e8ff", true);
+      }
     }
     state.stats.stageScore += scoreGain;
     state.stats.totalScore += scoreGain;
@@ -1063,7 +1086,7 @@ BES.Entities = (function () {
     if (countForHidden !== false) checkHiddenBuffUnlock(state);
     if (h.isAnimal && viaLabel !== "일괄 성불!" && state.building && state.building.hp > 0 && state.building.animalSlots) {
       const rSlot = state.building.animalSlots.find(function (sl) { return sl.slotId === h.animalSlotId; });
-      if (rSlot) spawnAnimalForSlot(state, rSlot);
+      if (rSlot) rSlot.respawnTimer = 5.0;
     }
     checkAllExorcisedBonus(state);
   }
@@ -1464,7 +1487,9 @@ BES.Entities = (function () {
         if (part.sealHp <= 0) {
           part.sealBroken = true;
           BES.Audio.gearBreak();
-          addShake(state, 6);
+          addHitstop(state, 0.045);
+          state.zoomPulse = Math.max(state.zoomPulse || 0, 0.95);
+          addShake(state, 7);
           addBurst(state, part.x + part.w / 2, part.y + part.h / 2, "#e2a6ff", 22);
           addFloatText(state, part.x + part.w / 2, part.y - 12, "봉인 기둥 파괴!", "#ffe26a", true);
           const stillLocked = b.pillars.some(function (pl) { return pl.sealPillar && !pl.sealBroken; });
@@ -1564,6 +1589,8 @@ BES.Entities = (function () {
         addFloatText(state, b.core.cx, b.core.cy - 110, "⏱ 보스 정화 보너스! 전체 +10초", "#67e8ff", true);
         spawnBossLoot(state);
       }
+      addHitstop(state, 0.05);
+      state.zoomPulse = Math.max(state.zoomPulse || 0, 1.15);
       state.impactFrameTimer = 0.15;
       state.chromaTimer = 0.18;
       state.chromaStrength = 6.0;
@@ -1627,7 +1654,9 @@ BES.Entities = (function () {
     if (!cl || !cl.alive) return;
     cl.alive = false;
     BES.Audio.gearBreak();
-    addShake(state, 5.5);
+    addHitstop(state, 0.04);
+    state.zoomPulse = Math.max(state.zoomPulse || 0, 0.85);
+    addShake(state, 6);
     if (BES.Audio.glassShatter) BES.Audio.glassShatter();
     emitNetSfx(state, "glassShatter");
     addBurst(state, cl.cx, cl.cy, "#d8f6ff", 28);
@@ -1845,7 +1874,11 @@ BES.Entities = (function () {
       if (blockedMirror) {
         triggerMirrorDeflect(state, b.mirrorShield.cx, b.mirrorShield.cy);
       } else if (hitCore) {
-        hitBuildingPart(state, b.core, effAtk, useSpear ? b.core.cx : slashX, useSpear ? b.core.cy : slashY, isCrit);
+        if (useSwordSoul) {
+          addHitstop(state, 0.038);
+          state.zoomPulse = Math.max(state.zoomPulse || 0, 0.78);
+        }
+        hitBuildingPart(state, b.core, effAtk, useSpear ? b.core.cx : slashX, useSpear ? b.core.cy : slashY, isCrit, p.pid);
       } else {
         let hitStruct = false;
         for (let i = 0; i < b.pillars.length; i++) {
@@ -2106,6 +2139,8 @@ BES.Entities = (function () {
         const d = dist(p.x, p.y, h.x, h.y);
         if (d <= radius + h.r) {
           h.fearTimer = Math.max(h.fearTimer || 0, fearDur);
+          h.assistPid = p.pid || 1;
+          h.assistTimer = Math.max(h.assistTimer || 0, fearDur + 1.5);
           h.lungePhase = "none";
           h.chargeTimer = 0;
           const ang = Math.atan2(h.y - p.y, h.x - p.x);
@@ -2140,6 +2175,8 @@ BES.Entities = (function () {
           while (da < -Math.PI) da += Math.PI * 2;
           if (Math.abs(da) <= halfArc || d < 42) {
             h.stunTimer = Math.max(h.stunTimer, stunDur);
+            h.assistPid = p.pid || 1;
+            h.assistTimer = Math.max(h.assistTimer || 0, stunDur + 1.5);
             h.lungePhase = "none";
             h.chargeTimer = 0;
             h.knockVx = Math.cos(ang) * 460;
@@ -2164,7 +2201,7 @@ BES.Entities = (function () {
       const A = b.arena;
       const tx = clamp(p.x + Math.cos(p.aimAngle) * 155, A.left + 32, A.right - 32);
       const ty = clamp(p.y + Math.sin(p.aimAngle) * 155, A.top + 32, A.bottom - 32);
-      const dec = { x: tx, y: ty, r: 16, life: 4.2, maxLife: 4.2, bob: 0 };
+      const dec = { x: tx, y: ty, r: 16, life: 4.2, maxLife: 4.2, bob: 0, ownerPid: p.pid || 1 };
       resolveCircleRect(dec, dec.r + 4, b.core);
       for (let i = 0; i < b.pillars.length; i++) resolveCircleRect(dec, dec.r + 4, getPillarHitbox(b.pillars[i]));
       state.decoy = dec;
@@ -2736,6 +2773,17 @@ BES.Entities = (function () {
         for (let ai = 0; ai < b.animalSlots.length; ai++) spawnAnimalForSlot(state, b.animalSlots[ai]);
         addFloatText(state, b.cx, b.cy - 54, "🐾 저주받은 짐승 출현! (부적·파계승 전용)", "#c984ff", false);
       }
+    } else if (b.animalsSpawned && b.animalSlots && b.animalSlots.length > 0) {
+      for (let ai = 0; ai < b.animalSlots.length; ai++) {
+        const sl = b.animalSlots[ai];
+        if (sl.respawnTimer > 0) {
+          sl.respawnTimer -= dt;
+          if (sl.respawnTimer <= 0) {
+            sl.respawnTimer = 0;
+            spawnAnimalForSlot(state, sl);
+          }
+        }
+      }
     }
     if (b.mirrorShield && b.mirrorShield.hitFlash > 0) b.mirrorShield.hitFlash = Math.max(0, b.mirrorShield.hitFlash - dt);
     if (b.core.eyeHitTimer > 0) b.core.eyeHitTimer -= dt;
@@ -3264,7 +3312,12 @@ BES.Entities = (function () {
       }
 
       // 은신(연막부) 반응: 짚인형이 없으면 유저를 놓치고 '?' 수색 배회!
+      if (h.assistTimer > 0) h.assistTimer = Math.max(0, h.assistTimer - dt);
       const targetingDecoy = !!(state.decoy && dist(h.x, h.y, state.decoy.x, state.decoy.y) <= 380);
+      if (targetingDecoy && state.decoy.ownerPid) {
+        h.assistPid = state.decoy.ownerPid;
+        h.assistTimer = Math.max(h.assistTimer || 0, 1.8);
+      }
       if (!targetingDecoy && p.stealthTimer > 0) {
         h.confused = true;
         h.lungePhase = "none";
@@ -3309,19 +3362,40 @@ BES.Entities = (function () {
             h.imprintedNick = impP.nick || impP.name || h.imprintedNick;
           }
         }
-        // v2.7.4 개: 3초마다 0.4초 돌진 + 0.6초 숨 고르기 / 새: 접촉 후 0.75초 뒤로 빠지기
+        // v2.7.5 개: 3.5초 추적 → 0.25초 '!' 예고+짖음 → 0.45초 돌진(×1.49) → 0.8초 숨 고르기 / 새: 접촉 후 1.2초 치고 빠지기
         if (h.typeId === "dog1") {
-          h.dogCycle = ((h.dogCycle || 0) + dt) % 4.0;
-          if (h.dogCycle >= 3.0 && h.dogCycle < 3.4) h.spd = h.baseSpd * 1.42;
-          else if (h.dogCycle >= 3.4) h.spd = h.baseSpd * 0.38;
-          else h.spd = h.baseSpd;
+          const prevC = h.dogCycle || 0;
+          h.dogCycle = (prevC + dt) % 5.0;
+          if (h.dogCycle < prevC) h.dogBarkPlayed = false;
+          if (h.dogCycle >= 3.5 && h.dogCycle < 3.75) {
+            h.dogWarn = true;
+            h.dogDash = false;
+            h.spd = h.baseSpd * 0.45;
+            if (!h.dogBarkPlayed) {
+              h.dogBarkPlayed = true;
+              if (BES.Audio.dogBark) BES.Audio.dogBark();
+              emitNetSfx(state, "dogBark");
+            }
+          } else if (h.dogCycle >= 3.75 && h.dogCycle < 4.20) {
+            h.dogWarn = false;
+            h.dogDash = true;
+            h.spd = h.baseSpd * 1.49;
+          } else if (h.dogCycle >= 4.20) {
+            h.dogWarn = false;
+            h.dogDash = false;
+            h.spd = h.baseSpd * 0.35;
+          } else {
+            h.dogWarn = false;
+            h.dogDash = false;
+            h.spd = h.baseSpd;
+          }
         } else if (h.typeId === "bird1") {
           if (h.retreatTimer > 0) {
             h.retreatTimer = Math.max(0, h.retreatTimer - dt);
             const rAng = Math.atan2(h.y - nearP.y, h.x - nearP.x);
-            h.x += Math.cos(rAng) * h.baseSpd * 0.95 * dt;
-            h.y += Math.sin(rAng) * h.baseSpd * 0.95 * dt;
-            h.spd = h.baseSpd * 0.15;
+            h.x += Math.cos(rAng) * h.baseSpd * 1.05 * dt;
+            h.y += Math.sin(rAng) * h.baseSpd * 1.05 * dt;
+            h.spd = h.baseSpd * 0.12;
           } else {
             h.spd = h.baseSpd;
           }

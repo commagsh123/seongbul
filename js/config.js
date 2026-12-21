@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.7.4",
+  VERSION: "v2.7.5",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
   "version": "2.4",
@@ -1013,7 +1013,7 @@ BES.CONFIG = {
     },
     dog1: {
       id: "dog1", name: "저주받은 개", role: "melee", tier: 2,
-      hp: 76, atk: 8, def: 0, spd: 180, aspd: 1.20, reach: 26,
+      hp: 76, atk: 8, def: 0, spd: 178, aspd: 1.20, reach: 26,
       hasWeapon: false, hasArmor: false, hasJar: false,
       isAnimal: true, immunePhysical: true,
       breakMode: null, score: 160, exp: 24, soulValue: 2, color: "#c984ff",
@@ -1021,7 +1021,7 @@ BES.CONFIG = {
     },
     bird1: {
       id: "bird1", name: "저주받은 새", role: "melee", tier: 2,
-      hp: 16, atk: 7, def: 0, spd: 212, aspd: 1.25, reach: 24,
+      hp: 16, atk: 7, def: 0, spd: 215, aspd: 1.25, reach: 24,
       hasWeapon: false, hasArmor: false, hasJar: false,
       isAnimal: true, immunePhysical: true,
       breakMode: null, score: 170, exp: 26, soulValue: 2, color: "#8ae8ff",
@@ -1162,3 +1162,58 @@ BES.CONFIG = {
     { id: "tech",key: "5", name: "숙련 단련", desc: "공속 +7% (포수 탄창+1)",  baseCost: 1, costStep: 1 }
   ]
 };
+
+
+/* =========================================================
+   v2.7.5 일일 시드 챌린지 PRNG (오늘의 퇴마 · Mulberry32)
+   ========================================================= */
+BES.RNG = (function () {
+  let dailyActive = false;
+  let dailyKey = "";
+  let baseSeed = 1;
+  let curSeed = 1;
+
+  function getTodayKey() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+  }
+
+  function hashStr(str) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h || 1;
+  }
+
+  function nextRaw() {
+    curSeed = (curSeed + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(curSeed ^ (curSeed >>> 15), 1 | curSeed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  return {
+    getTodayKey: getTodayKey,
+    isDaily: function () { return dailyActive; },
+    getDailyKey: function () { return dailyKey || getTodayKey(); },
+    initDaily: function (enable, customKey) {
+      dailyActive = !!enable;
+      dailyKey = customKey || getTodayKey();
+      baseSeed = hashStr("SEONGBUL_DAILY_" + dailyKey);
+      curSeed = baseSeed;
+    },
+    reseed: function (tag) {
+      if (!dailyActive) return;
+      curSeed = (baseSeed ^ hashStr(String(tag || "0"))) >>> 0;
+      if (curSeed === 0) curSeed = 1;
+    },
+    next: function () {
+      return dailyActive ? nextRaw() : Math.random();
+    }
+  };
+})();

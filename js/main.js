@@ -30,6 +30,7 @@ window.BES = window.BES || {};
 
   let selectedClass = "warrior";
   let selectedDiff = "normal";
+  let dailyChallengeOn = false;
   let selectedPartySize = 1;
   let selectedMutator = "none";
   let listeningAction = null;
@@ -309,6 +310,16 @@ window.BES = window.BES || {};
       cnt++;
     }
 
+    if (state.isDailyRun && BES.RNG) {
+      const dChip = document.createElement("span");
+      dChip.className = "synergy-chip";
+      dChip.style.borderColor = "#ffe26a";
+      dChip.style.color = "#ffe26a";
+      dChip.title = "오늘의 퇴마 일일 고정 시드 (" + BES.RNG.getDailyKey() + ")";
+      dChip.textContent = "📅 " + BES.RNG.getDailyKey().slice(5);
+      wrap.appendChild(dChip);
+      cnt++;
+    }
     // 5) 보스 정화 챕터 분기 배지 (남은 채 표시)
     if (state.chapterMod && state.chapterMod.remainStages > 0) {
       const cm = state.chapterMod;
@@ -595,9 +606,11 @@ window.BES = window.BES || {};
 
   function pickRandomConceptId() {
     const ids = C.CONCEPT_IDS;
-    let picked = ids[Math.floor(Math.random() * ids.length)];
+    if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("CONCEPT_" + (state.stageNum || 1));
+    const rFn = (BES.RNG && BES.RNG.isDaily()) ? BES.RNG.next : Math.random;
+    let picked = ids[Math.floor(rFn() * ids.length)];
     if (picked === state.lastConceptId && ids.length > 1) {
-      picked = ids[Math.floor(Math.random() * ids.length)];
+      picked = ids[Math.floor(rFn() * ids.length)];
     }
     state.lastConceptId = picked;
     return picked;
@@ -683,6 +696,8 @@ window.BES = window.BES || {};
     state.players = [];
     state.classId = selectedClass;
     state.diffId = selectedDiff;
+    state.isDailyRun = !!dailyChallengeOn;
+    if (BES.RNG) BES.RNG.initDaily(state.isDailyRun);
     state.partySize = selectedPartySize;
     state.stageNum = 1;
     state.highestReach = 1;
@@ -1030,9 +1045,11 @@ window.BES = window.BES || {};
   // 건물 정화 완료 결과표 + 조기 정화 보상 + 유물/패시브 3택 1
   // ---------------------------------------------------------
   function generateBranchChoices() {
+    if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("BRANCH_" + (state.stageNum || 1));
+    const rFn = (BES.RNG && BES.RNG.isDaily()) ? BES.RNG.next : Math.random;
     const pool = (C.CHAPTER_MODS || []).slice();
     for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(rFn() * (i + 1));
       const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
     }
     return pool.slice(0, 2);
@@ -1174,7 +1191,7 @@ window.BES = window.BES || {};
       if (state.chapterMod.remainStages <= 0) state.chapterMod = null;
     }
     state.rewardRerollUsed = false;
-    state.rewardChoices = BES.Systems.generateRewardChoices(state);
+    if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("REWARD_" + (state.stageNum || 1)); state.rewardChoices = BES.Systems.generateRewardChoices(state);
     state.rewardPickedIdx = 0;
     if (b && b.bossGimmick && (!state.isMulti || BES.Net.isHost())) {
       state.branchChoices = generateBranchChoices();
@@ -1254,8 +1271,9 @@ window.BES = window.BES || {};
   function buildMultiMvpRows() {
     if (!state.isMulti || !state.players || state.players.length === 0) return null;
     const rows = state.players.map(function (pl) {
-      const ms = pl.mStats || { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0 };
-      const contrib = Math.max(0, Math.round(ms.dmgDealt * 1 + ms.exorcised * 180 + ms.healed * 3 - ms.karma * 300));
+      const ms = pl.mStats || { dmgDealt: 0, exorcised: 0, healed: 0, karma: 0, coop: 0 };
+      const coopCnt = Math.round(ms.coop || 0);
+      const contrib = Math.max(0, Math.round(ms.dmgDealt * 1 + ms.exorcised * 180 + ms.healed * 3 + coopCnt * 90 - ms.karma * 300));
       return {
         pid: pl.pid,
         nick: pl.nick || pl.name,
@@ -1264,6 +1282,7 @@ window.BES = window.BES || {};
         exorcised: Math.round(ms.exorcised || 0),
         healed: Math.round(ms.healed || 0),
         karma: Math.round(ms.karma || 0),
+        coop: coopCnt,
         contrib: contrib
       };
     });
@@ -1279,11 +1298,12 @@ window.BES = window.BES || {};
       box.innerHTML = "";
       return;
     }
-    let maxDmg = 0, maxExo = 0, maxHeal = 0;
+    let maxDmg = 0, maxExo = 0, maxHeal = 0, maxCoop = 0;
     rows.forEach(function (r) {
       if (r.dmgDealt > maxDmg) maxDmg = r.dmgDealt;
       if (r.exorcised > maxExo) maxExo = r.exorcised;
       if (r.healed > maxHeal) maxHeal = r.healed;
+      if ((r.coop || 0) > maxCoop) maxCoop = r.coop || 0;
     });
     const clsNameMap = { warrior: "무사", gunner: "포수", monk: "파계승" };
     let trs = "";
@@ -1293,6 +1313,7 @@ window.BES = window.BES || {};
       if (r.dmgDealt > 0 && r.dmgDealt === maxDmg) badges.push('<span class="mvp-badge-tag">⚔ 딜왕</span>');
       if (r.exorcised > 0 && r.exorcised === maxExo) badges.push('<span class="mvp-badge-tag">📿 성불왕</span>');
       if (r.healed > 0 && r.healed === maxHeal) badges.push('<span class="mvp-badge-tag role-heal">💚 수호자</span>');
+      if ((r.coop || 0) > 0 && r.coop === maxCoop) badges.push('<span class="mvp-badge-tag role-heal">🤝 협동왕</span>');
       const dmgCell = r.classId === "monk" ? '<span class="muted">- (인질전담)</span>' : r.dmgDealt.toLocaleString();
       const healCell = r.healed > 0 ? ('<span class="jade-text">' + r.healed.toLocaleString() + '</span>') : '<span class="muted">-</span>';
       trs +=
@@ -1330,8 +1351,9 @@ window.BES = window.BES || {};
     if (state.runTitles && state.runTitles.all) BES.Systems.recordCodexTitles(state.runTitles.all);
     state.hofRegistered = false;
 
+    const dailyPrefix = (state.isDailyRun && BES.RNG) ? ("[📅 " + BES.RNG.getDailyKey() + "] ") : "";
     document.getElementById("go-title").textContent =
-      saved.isNewBest ? "★ 최고 기록 경신! 5분 퇴마 종료" : "5분 퇴마 작전 종료";
+      dailyPrefix + (saved.isNewBest ? "★ 최고 기록 경신! 5분 퇴마 종료" : "5분 퇴마 작전 종료");
     const mvpRows = state.isMulti ? (BES.Net.isHost() ? buildMultiMvpRows() : state.multiMvpRows) : null;
     renderMultiMvpTable(mvpRows);
     renderBuildSummary();
@@ -2523,6 +2545,8 @@ window.BES = window.BES || {};
     state.isMulti = true;
     state.multiWaitingShop = false;
     state.diffId = (lb && lb.diffId) || "normal";
+    state.isDailyRun = !!dailyChallengeOn;
+    if (BES.RNG) BES.RNG.initDaily(state.isDailyRun);
     if (lb && lb.beasts) Object.assign(selectedBeasts, lb.beasts);
     state.partySize = Math.max(1, Math.min(5, plist.length));
     state.stageNum = 1;
@@ -2831,7 +2855,7 @@ window.BES = window.BES || {};
           facingAngle: Math.round((h.facingAngle || 0) * 100) / 100,
           stunTimer: h.stunTimer > 0 ? 1 : 0, bindTimer: h.bindTimer > 0 ? 1 : 0,
           fearTimer: h.fearTimer > 0 ? 1 : 0,
-          talismanHp: h.talismanHp, talismanMaxHp: h.talismanMaxHp, isAnimal: !!h.isAnimal, imprintedNick: h.imprintedNick || "",
+          talismanHp: h.talismanHp, talismanMaxHp: h.talismanMaxHp, isAnimal: !!h.isAnimal, imprintedNick: h.imprintedNick || "", dogWarn: !!h.dogWarn, dogDash: !!h.dogDash,
           lungePhase: h.lungePhase || "none",
           lungeTimer: Math.round((h.lungeTimer || 0) * 100) / 100,
           lungeMaxWindup: h.lungeMaxWindup || 0.3,
@@ -3196,7 +3220,7 @@ window.BES = window.BES || {};
           state.multiWaitingShop = false;
           modalShop.classList.add("hidden");
           state.rewardRerollUsed = false;
-          state.rewardChoices = BES.Systems.generateRewardChoices(state);
+          if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("REWARD_" + (state.stageNum || 1)); state.rewardChoices = BES.Systems.generateRewardChoices(state);
           state.rewardPickedIdx = 0;
           state.mode = "briefing";
           document.getElementById("briefing-title").textContent = "제 " + (payload.stageNum || state.stageNum) + " 채 정화 완료";
@@ -3636,6 +3660,22 @@ window.BES = window.BES || {};
     } else if (params.get("multi") === "1") {
       setTimeout(function () { openLobbyModal(true, "lan", null); }, 250);
     }
+  }
+  const dailyBtn = document.getElementById("btn-daily-toggle");
+  const dailyLbl = document.getElementById("daily-toggle-label");
+  function syncDailyToggleUI() {
+    if (!dailyBtn || !dailyLbl) return;
+    const dk = (BES.RNG && BES.RNG.getTodayKey) ? BES.RNG.getTodayKey() : "";
+    dailyBtn.classList.toggle("active", dailyChallengeOn);
+    dailyLbl.textContent = "📅 오늘의 퇴마 (" + dk + "): " + (dailyChallengeOn ? "켜짐 ✓" : "꺼짐");
+  }
+  if (dailyBtn) {
+    syncDailyToggleUI();
+    dailyBtn.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      dailyChallengeOn = !dailyChallengeOn;
+      syncDailyToggleUI();
+    });
   }
   const verBadgeEl = document.getElementById("title-version-badge");
   if (verBadgeEl && C.VERSION) verBadgeEl.textContent = C.VERSION;

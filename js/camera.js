@@ -97,8 +97,52 @@ BES.Camera = (function () {
     g.restore();
   }
 
+  // v2.7.5 부적 0장일 때 바닥에 떨어진 가장 가까운 부적 방향 안내 화살표
+  function drawZeroTalismanGuide(g, state, time) {
+    const p = state.player;
+    if (!p || p.dead || (p.talismans || 0) > 0 || !state.drops || state.drops.length === 0) return;
+    let best = null, bestD = Infinity;
+    for (let i = 0; i < state.drops.length; i++) {
+      const dr = state.drops[i];
+      if (dr.kind !== "talisman") continue;
+      const d = Math.hypot(dr.x - p.x, dr.y - p.y);
+      if (d < bestD) { bestD = d; best = dr; }
+    }
+    if (!best || bestD < 70) return;
+    const ps = worldToScreen(p.x, p.y);
+    const ts = worldToScreen(best.x, best.y);
+    const ang = Math.atan2(ts.y - ps.y, ts.x - ps.x);
+    const offScr = (ts.x < 40 || ts.x > cam.viewW - 40 || ts.y < 85 || ts.y > cam.viewH - 75);
+    const pulse = 0.72 + Math.sin(time * 12) * 0.28;
+
+    g.save();
+    g.globalAlpha = pulse;
+    const ax = offScr ? clamp(cam.viewW / 2 + Math.cos(ang) * 380, 74, cam.viewW - 74) : (ps.x + Math.cos(ang) * 48);
+    const ay = offScr ? clamp(cam.viewH / 2 + Math.sin(ang) * 230, 114, cam.viewH - 96) : (ps.y + Math.sin(ang) * 48);
+    g.save();
+    g.translate(ax, ay);
+    g.rotate(ang);
+    g.fillStyle = "#ffe26a";
+    g.strokeStyle = "#1a1106";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(11, 0); g.lineTo(-6, -6); g.lineTo(-3, 0); g.lineTo(-6, 6);
+    g.closePath();
+    g.fill(); g.stroke();
+    g.restore();
+
+    g.font = "900 10.5px 'Malgun Gothic', sans-serif";
+    g.textAlign = "center";
+    g.strokeStyle = "#0a0810"; g.lineWidth = 3;
+    g.strokeText("📜 부적", ax, ay - 11);
+    g.fillStyle = "#ffe26a";
+    g.fillText("📜 부적", ax, ay - 11);
+    g.restore();
+  }
+
   function drawMinimap(g, state, time) {
     if (state.scene !== "indoor" || !state.building || !state.player) return;
+    drawZeroTalismanGuide(g, state, time);
     const mapRank = (state.relics && state.relics.fengshui_map) ? state.relics.fengshui_map : 0;
     if (mapRank <= 0) {
       drawEntryCoreGuide(g, state, time);

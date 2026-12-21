@@ -66,9 +66,7 @@ BES.Render = (function () {
   }
 
   // 중앙 8각 석단 위 동적 팔괘 봉인진 (악령핵 체력이 줄어들수록 붉은 저주 → 금빛 정화!)
-  function drawSealCircle(g, b, time, state) {
-    const cx = b.core.cx;
-    const cy = b.core.cy;
+  function drawSealCircleAt(g, cx, cy, b, time) {
     const purify = 1 - Math.max(0, Math.min(1, b.hp / Math.max(1, b.maxHp)));
     const altarImg = BES.Assets && BES.Assets.getImage("altar_octagon");
     if (altarImg) {
@@ -101,6 +99,18 @@ BES.Render = (function () {
       g.restore();
     }
     g.restore();
+  }
+
+  function drawSealCircle(g, b, time, state) {
+    const cx = b.core.cx;
+    const cy = b.core.cy;
+    drawSealCircleAt(g, cx, cy, b, time);
+    if (b.mirrorClones && b.mirrorClones.length > 0) {
+      for (let mi = 0; mi < b.mirrorClones.length; mi++) {
+        const cl = b.mirrorClones[mi];
+        if (cl && cl.alive) drawSealCircleAt(g, cl.cx, cl.cy, b, time);
+      }
+    }
     // 보스 정화 3초 파밍 타임: 중앙 8각 제단에서 하늘로 솟는 황금 빛기둥!
     if (state && state.bossLootTimer > 0) {
       g.save();
@@ -523,38 +533,105 @@ BES.Render = (function () {
     g.restore();
   }
 
-  function drawMirrorClone(g, cl, time) {
+  function drawMirrorClone(g, cl, b, state, time) {
     if (!cl || !cl.alive) return;
-    // v2.7.4: 진짜 악령핵과 100% 동일한 깔끔한 외형 (보랏빛/떨림 제거)
-    g.save();
-    const pulse = 0.72 + Math.sin(time * 5.2) * 0.16;
-    const aura = g.createRadialGradient(cl.cx, cl.cy, 10, cl.cx, cl.cy, 92);
-    aura.addColorStop(0, "rgba(232, 68, 88, " + (0.52 * pulse) + ")");
-    aura.addColorStop(1, "rgba(0, 0, 0, 0)");
-    g.fillStyle = aura;
-    g.beginPath(); g.arc(cl.cx, cl.cy, 92, 0, Math.PI * 2); g.fill();
+    // v2.7.5: 진짜 악령핵과 100% 완벽히 동일한 외형 (페이즈 오라·부적 고리·보라색 보호막 테두리·상단 라벨까지 복제)
+    const phase = (b && b.corePhase) || 1;
+    const isolated = !!(b && b.isolated);
+    const pulseSpd = phase === 3 ? 11.0 : (phase === 2 ? 7.5 : 5.2);
+    const pulse = 0.9 + Math.sin(time * pulseSpd) * (phase === 3 ? 0.14 : 0.1);
+    const auraRad = (phase === 3 ? 115 : 94) * pulse;
 
+    g.save();
+    const aura = g.createRadialGradient(cl.cx, cl.cy, 12, cl.cx, cl.cy, auraRad);
+    if (isolated || phase === 3) {
+      aura.addColorStop(0, "rgba(255, 224, 110, 0.74)");
+      aura.addColorStop(0.45, "rgba(255, 65, 85, 0.36)");
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+    } else if (phase === 2) {
+      aura.addColorStop(0, "rgba(235, 68, 130, 0.62)");
+      aura.addColorStop(0.55, "rgba(128, 32, 118, 0.26)");
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+    } else {
+      aura.addColorStop(0, "rgba(245, 72, 62, 0.58)");
+      aura.addColorStop(0.55, "rgba(155, 28, 48, 0.22)");
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+    }
+    g.fillStyle = aura;
+    g.beginPath(); g.arc(cl.cx, cl.cy, auraRad, 0, Math.PI * 2); g.fill();
+
+    // 회전 부적 고리
     g.save();
     g.translate(cl.cx, cl.cy);
-    g.rotate(time * 0.45);
-    g.strokeStyle = "rgba(240, 194, 89, 0.56)";
+    g.rotate(time * (phase === 3 ? 2.1 : (phase === 2 ? 1.5 : 1.1)));
+    g.strokeStyle = isolated ? "rgba(255, 232, 130, 0.9)" : "rgba(240, 194, 89, 0.7)";
     g.lineWidth = 2;
     g.setLineDash([8, 6]);
-    g.beginPath(); g.arc(0, 0, 60, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(0, 0, 62, 0, Math.PI * 2); g.stroke();
     g.setLineDash([]);
+    const talCount = phase === 3 ? 6 : 4;
+    for (let k = 0; k < talCount; k++) {
+      const a = ((Math.PI * 2) / talCount) * k;
+      g.fillStyle = "#f4d36b";
+      g.fillRect(Math.cos(a) * 60 - 4, Math.sin(a) * 60 - 6, 8, 12);
+      g.fillStyle = "#c92b2b";
+      g.fillRect(Math.cos(a) * 60 - 2, Math.sin(a) * 60 - 3, 4, 6);
+    }
     g.restore();
 
-    g.fillStyle = "#261218";
+    if (phase >= 2) {
+      g.save();
+      g.translate(cl.cx, cl.cy);
+      g.rotate(-time * (phase === 3 ? 2.5 : 1.4));
+      g.strokeStyle = phase === 3 ? "rgba(255, 110, 110, 0.75)" : "rgba(204, 115, 255, 0.52)";
+      g.lineWidth = 1.5;
+      g.setLineDash([5, 5]);
+      g.beginPath(); g.arc(0, 0, 50, 0, Math.PI * 2); g.stroke();
+      g.restore();
+    }
+
+    // 본체
+    g.fillStyle = "rgba(0,0,0,0.45)";
+    g.fillRect(cl.x - 2, cl.y + cl.h - 2, cl.w + 10, 12);
+    g.fillStyle = "#261622";
     g.fillRect(cl.x - 4, cl.y - 4, cl.w + 8, cl.h + 8);
-    g.strokeStyle = "#f0c259";
-    g.lineWidth = 2;
+    g.strokeStyle = isolated || phase === 3 ? "#fff2a8" : "#f0c259";
+    g.lineWidth = phase === 3 ? 3 : 2;
     g.strokeRect(cl.x - 4, cl.y - 4, cl.w + 8, cl.h + 8);
-    g.fillStyle = "#8f1f30";
+
+    const outerCore = phase === 3 ? "#e03838" : (phase === 2 ? "#a61e4d" : "#b8252b");
+    const midCore = phase === 3 ? "#ff8c38" : (phase === 2 ? "#ff4d79" : "#ff6542");
+    const innerCore = phase === 3 ? "#ffffff" : "#ffe985";
+    g.fillStyle = outerCore;
     g.fillRect(cl.x + 5, cl.y + 5, cl.w - 10, cl.h - 10);
-    g.fillStyle = "#dc3e4c";
+    g.fillStyle = midCore;
     g.fillRect(cl.x + 16, cl.y + 16, cl.w - 32, cl.h - 32);
-    g.fillStyle = "#ffe26a";
-    g.fillRect(cl.x + 28, cl.y + 28, cl.w - 56, cl.h - 56);
+    g.fillStyle = innerCore;
+    const inset = phase === 3 ? 25 : 28;
+    g.fillRect(cl.x + inset, cl.y + inset, cl.w - inset * 2, cl.h - inset * 2);
+
+    // 보라색 인질 보호막 원형 테두리 + 상단 라벨까지 진짜와 100% 동일하게 표시!
+    const shieldRatio = state ? BES.Entities.getHostageShieldRatio(state) : 0;
+    if (shieldRatio > 0) {
+      g.save();
+      g.strokeStyle = "rgba(184, 125, 255, " + (0.45 + shieldRatio * 0.8) + ")";
+      g.lineWidth = 3;
+      g.beginPath(); g.arc(cl.cx, cl.cy, 56 + Math.sin(time * 6) * 2, 0, Math.PI * 2); g.stroke();
+      g.restore();
+    }
+
+    g.font = "bold 12px 'Malgun Gothic', sans-serif";
+    g.textAlign = "center";
+    g.fillStyle = isolated ? "#ffe985" : (shieldRatio > 0 ? "#d9b3ff" : "#ffe596");
+    g.strokeStyle = "#0a0810";
+    g.lineWidth = 3;
+    const label = (b && b.eyeState === "open")
+      ? "👁 약점 개안! (피해 ×1.5)"
+      : (isolated
+        ? "악령핵 (고립 +20%!)"
+        : (shieldRatio > 0 ? ("악령핵 (인질 보호 -" + Math.round(shieldRatio * 100) + "%)") : "악령핵 (100% · 부적)"));
+    g.strokeText(label, cl.cx, cl.y - 12);
+    g.fillText(label, cl.cx, cl.y - 12);
     g.restore();
   }
 
@@ -1170,6 +1247,13 @@ BES.Render = (function () {
         g.fillText(sealTxt, h.x, by - 3);
       }
       if (h.isAnimal) {
+        if (h.dogDash) {
+          g.save();
+          g.strokeStyle = "rgba(255, 92, 118, 0.72)";
+          g.lineWidth = 2.4;
+          g.beginPath(); g.arc(h.x, h.y, h.r + 7, 0, Math.PI * 2); g.stroke();
+          g.restore();
+        }
         g.font = "900 10px 'Malgun Gothic', sans-serif";
         g.textAlign = "center";
         g.strokeStyle = "#100814";
@@ -1178,6 +1262,14 @@ BES.Render = (function () {
         g.strokeText(aTxt, h.x, by - 3);
         g.fillStyle = h.color || "#c984ff";
         g.fillText(aTxt, h.x, by - 3);
+        if (h.dogWarn) {
+          g.font = "900 18px 'Malgun Gothic', sans-serif";
+          g.strokeStyle = "#14040a";
+          g.lineWidth = 4;
+          g.strokeText("!", h.x, by - 16);
+          g.fillStyle = "#ff4d6d";
+          g.fillText("!", h.x, by - 16);
+        }
       }
     }
   }
@@ -2653,7 +2745,7 @@ BES.Render = (function () {
     if (b.mirrorClones) {
       for (let i = 0; i < b.mirrorClones.length; i++) {
         const cl = b.mirrorClones[i];
-        if (cl.alive) drawList.push({ y: cl.y + cl.h, fn: function () { drawMirrorClone(ctx, cl, time); } });
+        if (cl.alive) drawList.push({ y: cl.y + cl.h, fn: function () { drawMirrorClone(ctx, cl, b, state, time); } });
       }
     }
     if (b.bell) {

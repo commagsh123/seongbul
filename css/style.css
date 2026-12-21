@@ -3327,3 +3327,39 @@ html, body {
 .guide-list strong {
   color: #ffe26a;
 }
+
+/* v2.7.5 오늘의 퇴마 (일일 시드 챌린지) 토글 버튼 */
+.daily-toggle-btn {
+  margin-top: 6px;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 1.5px solid rgba(103, 214, 255, 0.38);
+  background: rgba(16, 20, 34, 0.85);
+  color: #cfeaff;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+}
+.daily-toggle-btn small {
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.daily-toggle-btn:hover {
+  border-color: #67d6ff;
+}
+.daily-toggle-btn.active {
+  border-color: #ffe26a;
+  background: rgba(58, 46, 20, 0.85);
+  color: #ffe26a;
+  box-shadow: 0 0 10px rgba(255, 226, 106, 0.35);
+}
+.daily-toggle-btn.active small {
+  color: #f3e4b2;
+}
