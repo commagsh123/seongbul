@@ -5,7 +5,8 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.7.5",
+  VERSION: "v2.7.6",
+  HOF_API_URL: "https://script.google.com/macros/s/AKfycbwJPdiIrBcrIhonvC-tWl7lHRoRn_NgMvXBKR7CjnHwL2SZVmUdyXi5OAsVNI85TPGj/exec",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
   "version": "2.4",
@@ -346,7 +347,7 @@ BES.CONFIG = {
       shortDesc: "이동속도 +10%",
       desc: "발걸음이 바람처럼 가벼워져 이동속도가 10% 증가합니다.",
       color: "#67d6ff",
-      icon: "風",
+      icon: "💨질풍",
       apply: function (stats, stacks) { stats.spd *= (1 + 0.10 * stacks); }
     },
     {
@@ -356,7 +357,7 @@ BES.CONFIG = {
       shortDesc: "공격력 +15%",
       desc: "퇴마의 영력이 깃들어 공격력이 15% 증가합니다.",
       color: "#ff8559",
-      icon: "破",
+      icon: "⚔파마",
       apply: function (stats, stacks) { stats.atk *= (1 + 0.15 * stacks); }
     },
     {
@@ -366,7 +367,7 @@ BES.CONFIG = {
       shortDesc: "공격속도 +15%",
       desc: "손놀림이 날카로워져 공격속도가 15% 증가합니다.",
       color: "#ffe26a",
-      icon: "迅",
+      icon: "⚡신속",
       apply: function (stats, stacks) { stats.aspd *= (1 + 0.15 * stacks); }
     },
     {
@@ -376,7 +377,7 @@ BES.CONFIG = {
       shortDesc: "방어 +4 · 최대체력 +30",
       desc: "몸을 감싸는 호신 결계로 방어력 +4, 최대체력 +30이 증가합니다.",
       color: "#59d99b",
-      icon: "剛",
+      icon: "🛡호신",
       apply: function (stats, stacks) { stats.def += 4 * stacks; stats.maxHp += 30 * stacks; }
     },
     {
@@ -386,7 +387,7 @@ BES.CONFIG = {
       shortDesc: "핵심 피해 +15% · 부적 +4%",
       desc: "악령핵에 가하는 피해가 15%, 성불부적 드랍 확률이 4% 증가합니다.",
       color: "#d48cff",
-      icon: "天",
+      icon: "✨천명",
       apply: function (stats, stacks) {
         stats.coreDmgMult *= (1 + 0.15 * stacks);
         stats.talismanDropAdd += 0.04 * stacks;
@@ -415,7 +416,7 @@ BES.CONFIG = {
       category: "relic",
       slotRole: "special",
       name: "풍수 약도",
-      icon: "圖",
+      icon: "🗺약도",
       color: "#ffe26a",
       maxRank: 2,
       shortDesc: "전장 약도 · 핵심 방향 · 범종/궤짝 표시",
@@ -427,7 +428,7 @@ BES.CONFIG = {
       category: "relic",
       slotRole: "special",
       name: "청동 명경",
-      icon: "鏡",
+      icon: "🪞명경",
       color: "#79c8ff",
       maxRank: 2,
       shortDesc: "어둠 시야 +45% · 돌진/개안 예고 +0.12초 · 적 탄속 -12%",
@@ -439,7 +440,7 @@ BES.CONFIG = {
       category: "relic",
       slotRole: "utility",
       name: "해독 향낭",
-      icon: "香",
+      icon: "🌿해독",
       color: "#7ae362",
       maxRank: 2,
       shortDesc: "모든 피격 -10% · 중독 시간 -50% · 독 피해 -40%",
@@ -451,7 +452,7 @@ BES.CONFIG = {
       category: "relic",
       slotRole: "offense",
       name: "황금 요령",
-      icon: "鈴",
+      icon: "🔔요령",
       color: "#f5c542",
       maxRank: 2,
       shortDesc: "부적 드랍률 +6% · 드랍 방울음 알림",
@@ -463,7 +464,7 @@ BES.CONFIG = {
       category: "relic",
       slotRole: "offense",
       name: "호랑이 발톱",
-      icon: "爪",
+      icon: "🐾발톱",
       color: "#ff7a52",
       maxRank: 2,
       shortDesc: "치명타 피해 배율 +30% (1.45 → 1.75배)",
@@ -475,7 +476,7 @@ BES.CONFIG = {
       category: "relic",
       slotRole: "utility",
       name: "삼베 짚신",
-      icon: "履",
+      icon: "👟짚신",
       color: "#8ff0bd",
       maxRank: 2,
       shortDesc: "이속 +10% · 음기 감속 50% 저항",
@@ -493,7 +494,7 @@ BES.CONFIG = {
       category: "passive",
       slotRole: "utility",
       name: "부적 도사",
-      icon: "符",
+      icon: "📜도사",
       color: "#ffe26a",
       shortDesc: "부적 속도+30% · 25% 미소모",
       desc: "성불부적 비행 속도와 적중 판정이 커지며, 던질 때 25% 확률로 부적이 소모되지 않습니다."
@@ -503,7 +504,7 @@ BES.CONFIG = {
       category: "passive",
       slotRole: "utility",
       name: "축지 신법",
-      icon: "步",
+      icon: "💨축지",
       color: "#67d6ff",
       shortDesc: "인질 3명 인접 이속+18% · 회피 공속+",
       desc: "주변에 인질이 3명 이상 몰리면 이속이 18% 오르고, 간발의 회피 성공 시 2초간 공속이 20% 증가합니다."
@@ -513,7 +514,7 @@ BES.CONFIG = {
       category: "passive",
       slotRole: "utility",
       name: "영혼 자석",
-      icon: "磁",
+      icon: "🧲자석",
       color: "#82e3ff",
       shortDesc: "드랍 흡수 반경 2배 · 유지 +4초",
       desc: "바닥에 떨어진 성불부적과 영혼석을 멀리서 끌어당기며 소멸 시간이 4초 늘어납니다."
@@ -523,7 +524,7 @@ BES.CONFIG = {
       category: "passive",
       slotRole: "offense",
       name: "결사 항전",
-      icon: "魂",
+      icon: "🔥항전",
       color: "#ff5c6c",
       shortDesc: "체력 40% 이하 공+20% · 치명+10%",
       desc: "회복이 없는 절박한 상황에서 체력이 40% 이하일 때 공격력 +20%, 치명타율 +10%가 발동합니다."
@@ -534,7 +535,7 @@ BES.CONFIG = {
       slotRole: "offense",
       conflicts: ["wall_craft"],
       name: "핵심 간파",
-      icon: "貫",
+      icon: "🎯간파",
       color: "#ff9d47",
       shortDesc: "악령핵 피해 +16% · 벽/기둥 -2%p",
       desc: "외벽·기둥 피해를 줄이는 대신 중앙 악령핵에 가하는 피해를 16% 증폭합니다. (장인 정신과 양립 불가)"
@@ -545,7 +546,7 @@ BES.CONFIG = {
       slotRole: "offense",
       conflicts: ["core_pierce"],
       name: "장인 정신",
-      icon: "匠",
+      icon: "🔨장인",
       color: "#c7a3ff",
       shortDesc: "벽/기둥 10% 피해 · 5% 부적 드랍",
       desc: "외벽과 기둥 타격 피해가 5%에서 10%로 늘어나며, 5% 확률로 성불부적이 떨어집니다. (핵심 간파와 양립 불가)"
@@ -556,7 +557,7 @@ BES.CONFIG = {
       classOnly: "warrior",
       slotRole: "offense",
       name: "발도 검기",
-      icon: "劍",
+      icon: "⚔검기",
       color: "#7cf2c8",
       shortDesc: "[무사] 대시 첫 베기 시 인질 관통 검기 발사",
       desc: "대시 후 첫 베기(질풍 베기)에 맞춰 전방으로 인질을 해치지 않고 관통하는 옥빛 검기(115% 치명)를 날립니다."
@@ -567,7 +568,7 @@ BES.CONFIG = {
       classOnly: "warrior",
       slotRole: "utility",
       name: "연속 쳐내기",
-      icon: "連",
+      icon: "🔄연속",
       color: "#ffe26a",
       shortDesc: "[무사] [F] 적중당 쿨 -1.5초 · 기절 +0.5초",
       desc: "칼등 쳐내기 적중 인질 1명마다 쿨타임이 1.5초(최대 6초) 단축되고 기절 시간이 0.5초 늘어납니다."
@@ -578,7 +579,7 @@ BES.CONFIG = {
       classOnly: "gunner",
       slotRole: "offense",
       name: "도탄 은탄",
-      icon: "彈",
+      icon: "🔫도탄",
       color: "#8ae8ff",
       shortDesc: "[포수] 퇴마 은탄 벽·기둥 1회 도탄 → 핵심 유도",
       desc: "완벽 장전 퇴마 은탄이 기둥이나 내벽에 닿으면 1회 튕겨 중앙 악령핵으로 유도되며 피해가 25% 증가합니다."
@@ -589,7 +590,7 @@ BES.CONFIG = {
       classOnly: "gunner",
       slotRole: "offense",
       name: "속사 집중",
-      icon: "速",
+      icon: "⚡속사",
       color: "#ffae42",
       shortDesc: "[포수] 집중 발동 0.28초 · 집중 연사 +25%",
       desc: "정지 집중 발동 시간이 0.40초에서 0.28초로 줄어들고, 집중 상태에서 연사 속도가 25% 빨라집니다."
@@ -600,7 +601,7 @@ BES.CONFIG = {
       classOnly: "monk",
       slotRole: "utility",
       name: "사자후 메아리",
-      icon: "吼",
+      icon: "🦁메아리",
       color: "#ffae42",
       shortDesc: "[파계승] 사자후 쿨 -2.5초 · 공포 지속 +1.2초",
       desc: "사자후의 재사용 대기시간이 2.5초 줄어들고 인질 공포 도주 시간이 1.2초 연장됩니다."
@@ -611,7 +612,7 @@ BES.CONFIG = {
       classOnly: "monk",
       slotRole: "offense",
       name: "자비의 염불",
-      icon: "佛",
+      icon: "📿염불",
       color: "#ffe26a",
       shortDesc: "[파계승] [Q] 파티 회복량 +15%p · 염주/목탁 피해 +25%",
       desc: "자비의 대원력 파티 회복량이 15%p 증가하고, 염주와 목탁의 인질 성불 타격력이 25% 강화됩니다."
@@ -625,7 +626,7 @@ BES.CONFIG = {
     {
       id: "back_to_wall",
       name: "배수의 진",
-      icon: "陣",
+      icon: "🔥배수진",
       color: "#ff6b57",
       relicId: "tiger_claw",
       passiveId: "last_stand",
@@ -635,7 +636,7 @@ BES.CONFIG = {
     {
       id: "phantom_step",
       name: "신출귀몰",
-      icon: "幻",
+      icon: "👻신출",
       color: "#67e8ff",
       relicId: "hemp_sandals",
       passiveId: "swift_step",
@@ -649,19 +650,19 @@ BES.CONFIG = {
   // =========================================================
   CONSUMABLES: {
     ward_charm: {
-      id: "ward_charm", name: "호신부", icon: "護", color: "#59d99b",
+      id: "ward_charm", name: "호신부", icon: "🛡", color: "#59d99b",
       desc: "피격 1회를 완전 무효화하는 결계 방어막을 즉시 펼칩니다."
     },
     smoke_charm: {
-      id: "smoke_charm", name: "연막부", icon: "煙", color: "#a6b5cc",
+      id: "smoke_charm", name: "연막부", icon: "💨", color: "#a6b5cc",
       desc: "3초간 은신하여 모든 인질의 추적을 끊고 수색 상태로 만듭니다."
     },
     bind_rope: {
-      id: "bind_rope", name: "속박 주술줄", icon: "縛", color: "#f26bc7",
+      id: "bind_rope", name: "속박 주술줄", icon: "🪢", color: "#f26bc7",
       desc: "발밑에 5초간 주술 덫을 깔아 밟은 인질 최대 3명을 피해 없이 4.5초 묶습니다."
     },
     gale_fan: {
-      id: "gale_fan", name: "광풍 부채", icon: "扇", color: "#ffe26a",
+      id: "gale_fan", name: "광풍 부채", icon: "🪭", color: "#ffe26a",
       desc: "5초간 공격속도 +35% 및 포수 탄약 소모 없음 상태가 됩니다."
     }
   },
@@ -786,7 +787,7 @@ BES.CONFIG = {
     {
       id: "tal_rich",
       name: "부적의 기운",
-      icon: "符",
+      icon: "📜부적",
       color: "#ffe26a",
       shortDesc: "부적 드랍 +12% · 채당 시작 부적 +2장 (인질 이속 +6%)",
       desc: "다음 3채 동안 성불부적 드랍률이 크게 오르고 매 채 입장 시 부적 2장을 추가로 얻습니다. 대신 인질이 6% 빨라집니다."
@@ -794,7 +795,7 @@ BES.CONFIG = {
     {
       id: "soul_rush",
       name: "영혼의 맥",
-      icon: "石",
+      icon: "💎영석",
       color: "#67d6ff",
       shortDesc: "영혼석 드랍 +1개 · 경험치 +25% (건물 체력 +10%)",
       desc: "다음 3채 동안 성불 시 영혼석을 1개 더 얻고 경험치가 25% 증가합니다. 대신 건물 체력이 10% 높아집니다."
@@ -802,7 +803,7 @@ BES.CONFIG = {
     {
       id: "ally_grace",
       name: "수호령의 축복",
-      icon: "靈",
+      icon: "🛡수호령",
       color: "#7cf2c8",
       shortDesc: "아군 수호령 전환율 2배(36%) · 지속 +4초",
       desc: "다음 3채 동안 인질 성불 시 아군 수호령으로 합류할 확률이 36%로 2배가 되며 15초간 어그로를 끌어줍니다."
@@ -810,7 +811,7 @@ BES.CONFIG = {
     {
       id: "blood_hunt",
       name: "파마의 사냥터",
-      icon: "破",
+      icon: "⚔사냥터",
       color: "#ff7a52",
       shortDesc: "공적 ×1.35 · 치명타율 +12% (강화 인질 출현 +8%)",
       desc: "다음 3채 동안 강화 인질이 더 자주 등장하지만 치명타율이 12% 오르고 획득 공적이 1.35배가 됩니다."
@@ -1052,7 +1053,7 @@ BES.CONFIG = {
         id: "spear",
         kind: "weapon",
         name: "퇴마 장창",
-        icon: "槍",
+        icon: "🗡",
         imgKey: "equip_spear",
         color: "#7cf2c8",
         shortDesc: "장거리 직선 찌르기 · 인질 사이 정밀 관통",
@@ -1062,7 +1063,7 @@ BES.CONFIG = {
         id: "rattan_shield",
         kind: "shield",
         name: "호신 등패",
-        icon: "盾",
+        icon: "🛡",
         imgKey: "equip_rattan_shield",
         color: "#59d99b",
         baseDef: 3,
@@ -1078,7 +1079,7 @@ BES.CONFIG = {
         id: "shotgun",
         kind: "weapon",
         name: "퇴마 산탄총",
-        icon: "銃",
+        icon: "🔫",
         imgKey: "equip_shotgun",
         color: "#ffae42",
         shortDesc: "느린 연사·장전 · 5발 부채꼴 범위 폭딜",
@@ -1088,7 +1089,7 @@ BES.CONFIG = {
         id: "iron_shield",
         kind: "shield",
         name: "호신 철패",
-        icon: "鐵",
+        icon: "🛡",
         imgKey: "equip_iron_shield",
         color: "#67d6ff",
         baseDef: 3,
@@ -1104,7 +1105,7 @@ BES.CONFIG = {
         id: "moktak",
         kind: "weapon",
         name: "퇴마 목탁",
-        icon: "木",
+        icon: "🔔",
         imgKey: "equip_moktak",
         color: "#f5b841",
         shortDesc: "근접 범위 타격 · 다수 인질 동시 성불 타격+경직",
@@ -1114,7 +1115,7 @@ BES.CONFIG = {
         id: "kasaya_shield",
         kind: "shield",
         name: "금강 가사",
-        icon: "袈",
+        icon: "🛡",
         imgKey: "equip_kasaya_shield",
         color: "#ff9d47",
         baseDef: 5,

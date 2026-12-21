@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>성불시켜드립니다 v2.7.5 — PC·모바일 크로스플레이 에디션</title>
+  <title>성불시켜드립니다 v2.7.6 — PC·모바일 크로스플레이 에디션</title>
   <meta name="theme-color" content="#07080d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="css/style.css?v=2.7.5" />
+  <link rel="stylesheet" href="css/style.css?v=2.7.6" />
 </head>
 <body>
   <div id="viewport">
@@ -33,12 +33,25 @@
               <strong id="hud-exp-mult" class="cyan-text">×1.0</strong>
             </div>
           </div>
+          <!-- v2.7.6 전직업 공통 장비 2칸 (무기 · 방패 + 실시간 방패 쿨타임) -->
+          <div id="hud-equip-bar" class="hud-panel equip-dual-bar">
+            <div id="eq-slot-weapon" class="eq-slot empty" title="전용 무기 (보유 시 [Tab/V] 또는 클릭으로 교체)">
+              <div class="eq-slot-head">
+                <span id="eq-w-name" class="eq-slot-name">⚔ 기본 무기</span>
+                <span id="eq-w-sub" class="eq-slot-sub">기본</span>
+              </div>
+              <div id="ws-bar-track" class="ws-bar-track hidden"><div id="ws-bar-fill" class="ws-bar-fill" style="width:0%"></div></div>
+            </div>
+            <div id="eq-slot-shield" class="eq-slot empty" title="전용 방패 (획득 시 영구 방어력 + 주기적 완전방어)">
+              <div class="eq-slot-head">
+                <span id="eq-s-name" class="eq-slot-name">🛡 방패 없음</span>
+                <span id="eq-s-sub" class="eq-slot-sub">미보유</span>
+              </div>
+              <div id="sh-bar-track" class="ws-bar-track hidden"><div id="sh-bar-fill" class="ws-bar-fill sh-fill" style="width:100%"></div></div>
+            </div>
+          </div>
           <div id="hud-badges-bar" class="hud-panel badges-bar hidden">
             <div id="unified-badge-chips" class="beast-chips"></div>
-          </div>
-          <div id="weapon-swap-pill" class="weapon-swap-pill hidden" title="무기 교체 [Tab / V]">
-            <div class="ws-top-row"><span id="ws-name">⚔ 퇴마 장창</span><small>[Tab/V] 교체</small></div>
-            <div id="ws-bar-track" class="ws-bar-track hidden"><div id="ws-bar-fill" class="ws-bar-fill" style="width:0%"></div></div>
           </div>
           <div id="party-slots" class="party-slots" data-max-party="5" aria-label="동료 현황 영역"></div>
           <div id="quick-ping-bar" class="quick-ping-bar hidden" aria-label="퀵 핑 신호">
@@ -118,6 +131,12 @@
               <div class="dock-class-track"><div id="dock-class-fill" class="dock-class-fill" style="width:0%"></div></div>
               <span id="dock-class-val">0/5</span>
             </div>
+            <div id="dock-stats-row" class="dock-stats-row" title="현재 최종 능력치 (레벨·영혼상점·장비·유물 합산)">
+              <span>⚔ 공 <b id="dock-st-atk">0</b></span>
+              <span>🛡 방 <b id="dock-st-def">0</b></span>
+              <span>⚡ 속 <b id="dock-st-spd">0</b></span>
+              <span>💥 치명 <b id="dock-st-crit">0%</b></span>
+            </div>
           </div>
         </div>
 
@@ -144,7 +163,7 @@
             <div id="slot-c-state" class="slot-val">비어 있음</div>
           </div>
           <div id="slot-extra" class="skill-slot">
-            <div id="slot-extra-name" class="slot-key">[특성] 검심(劍心)</div>
+            <div id="slot-extra-name" class="slot-key">[특성] 검심</div>
             <div id="slot-extra-state" class="slot-val">핵심 0 / 5타</div>
           </div>
         </div>
@@ -185,8 +204,13 @@
       </div>
       <div id="hidden-scroll" class="hidden-scroll hidden">
         <div id="hs-sub" class="hs-sub">제 1 채 숨겨진 성불 조건 달성</div>
-        <div id="hs-title" class="hs-title">風 질풍의 비전</div>
+        <div id="hs-title" class="hs-title">💨 질풍의 비전</div>
         <div id="hs-desc" class="hs-desc">5분 판이 끝날 때까지 영구 유지됩니다.</div>
+      </div>
+      <div id="equip-banner" class="equip-banner hidden">
+        <div id="eb-tag" class="eb-tag">✨ 장비 획득! ✨</div>
+        <div id="eb-title" class="eb-title">🛡 호신 등패</div>
+        <div id="eb-desc" class="eb-desc">방어력 +3 · 6.0초마다 피격 1회 완전방어!</div>
       </div>
 
       <!-- 최초 시작 오프닝 & 퇴마 지침서 (전체화면 3장 두루마리) -->
@@ -406,7 +430,7 @@
             </div>
           </div>
         </div>
-        <div id="title-version-badge" class="title-version-badge">v2.7.5</div>
+        <div id="title-version-badge" class="title-version-badge">v2.7.6</div>
       </section>
 
       <!-- 사망 전용 팝업 영혼상점 (열려 있어도 10분 시계 계속 흐름!) -->
@@ -611,8 +635,16 @@
       <section id="modal-hof" class="modal-backdrop hidden">
         <div class="scroll-modal hof-modal">
           <div class="modal-header">
-            <h2 class="modal-title gold-text">🏆 퇴마 명예의 전당 (TOP 5)</h2>
-            <span class="diff-badge">오락실 기록실</span>
+            <div>
+              <h2 class="modal-title gold-text">🏆 퇴마 명예의 전당</h2>
+              <p class="modal-desc">구글 시트 실시간 온라인 랭킹(TOP 30)과 내 기기 기록을 확인하세요.</p>
+            </div>
+            <span id="hof-sync-pill" class="diff-badge">🌐 온라인 연동</span>
+          </div>
+          <div class="codex-tabs" style="margin-bottom:8px;">
+            <button id="tab-hof-online" class="hof-tab codex-tab active" data-htab="online">🌐 온라인 랭킹 (TOP 30)</button>
+            <button id="tab-hof-local" class="hof-tab codex-tab" data-htab="local">💾 내 기기 기록 (TOP 5)</button>
+            <button id="btn-hof-refresh" class="top-btn" style="margin-left:auto;">↻ 새로고침</button>
           </div>
           <div id="hof-class-records" class="class-records-row"></div>
           <div id="hof-list" class="hof-list"></div>
@@ -627,7 +659,7 @@
         <div class="scroll-modal settings-modal">
           <div class="modal-header">
             <h2 class="modal-title gold-text">⚙ 인터페이스 설정 · 데이터 백업</h2>
-            <span class="diff-badge">v2.7.5 통합 관리</span>
+            <span class="diff-badge">v2.7.6 통합 관리</span>
           </div>
           <div class="settings-grid">
             <div class="setting-row">
@@ -756,20 +788,20 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <script src="js/error_logger.js?v=2.7.5"></script>
-  <script src="js/config.js?v=2.7.5"></script>
-  <script src="js/assets.js?v=2.7.5"></script>
-  <script src="js/systems.js?v=2.7.5"></script>
-  <script src="js/audio.js?v=2.7.5"></script>
-  <script src="js/camera.js?v=2.7.5"></script>
-  <script src="js/map_builder.js?v=2.7.5"></script>
-  <script src="js/ai.js?v=2.7.5"></script>
-  <script src="js/sprites.js?v=2.7.5"></script>
-  <script src="js/entities.js?v=2.7.5"></script>
-  <script src="js/render.js?v=2.7.5"></script>
-  <script src="js/input.js?v=2.7.5"></script>
-  <script src="js/net.js?v=2.7.5"></script>
-  <script src="js/main.js?v=2.7.5"></script>
+  <script src="js/error_logger.js?v=2.7.6"></script>
+  <script src="js/config.js?v=2.7.6"></script>
+  <script src="js/assets.js?v=2.7.6"></script>
+  <script src="js/systems.js?v=2.7.6"></script>
+  <script src="js/audio.js?v=2.7.6"></script>
+  <script src="js/camera.js?v=2.7.6"></script>
+  <script src="js/map_builder.js?v=2.7.6"></script>
+  <script src="js/ai.js?v=2.7.6"></script>
+  <script src="js/sprites.js?v=2.7.6"></script>
+  <script src="js/entities.js?v=2.7.6"></script>
+  <script src="js/render.js?v=2.7.6"></script>
+  <script src="js/input.js?v=2.7.6"></script>
+  <script src="js/net.js?v=2.7.6"></script>
+  <script src="js/main.js?v=2.7.6"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       window.addEventListener("load", function () {

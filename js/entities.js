@@ -1448,7 +1448,7 @@ BES.Entities = (function () {
         BES.Audio.wardBlock();
         state.rings.push({ x: p.x, y: p.y, r: 10, maxR: 68, color: "#ff6b57", life: 0.38, maxLife: 0.38 });
         addBurst(state, p.x, p.y, "#ff6b57", 12);
-        addFloatText(state, p.x, p.y - 46, "陣 배수의 진! 결계 방어막", "#ff6b57", true);
+        addFloatText(state, p.x, p.y - 46, "🔥 배수의 진! 결계 방어막", "#ff6b57", true);
       }
 
       // 무사 고유 특성 '검심': 핵심 5회 타격마다 다음 1타 확정 치명타+범위 확장!
@@ -1457,7 +1457,7 @@ BES.Entities = (function () {
         if (p.swordSoulCount >= 5) {
           p.swordSoulCount = 0;
           p.swordSoulReady = true;
-          addFloatText(state, p.x, p.y - 36, "검심(劍心) 충전!", "#ffe26a", true);
+          addFloatText(state, p.x, p.y - 36, "⚔ 검심 충전!", "#ffe26a", true);
           state.rings.push({ x: p.x, y: p.y, r: 8, maxR: 52, color: "#ffe26a", life: 0.30, maxLife: 0.30 });
         }
       }
@@ -2350,7 +2350,7 @@ BES.Entities = (function () {
           }
         }
         state.rings.push({ x: p.x, y: p.y, r: 12, maxR: 190, color: "#67e8ff", life: 0.36, maxLife: 0.36 });
-        addFloatText(state, p.x, p.y - 46, "幻 신출귀몰! 주변 1초 경직", "#67e8ff", true);
+        addFloatText(state, p.x, p.y - 46, "👻 신출귀몰! 주변 1초 경직", "#67e8ff", true);
       }
       state.combo += 2;
       state.stats.totalCloseDodges = (state.stats.totalCloseDodges || 0) + 1;
@@ -2649,14 +2649,28 @@ BES.Entities = (function () {
       if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(myEq.id, lv);
       const curLv = p.equip.weaponOwned ? p.equip.weaponLevel : -1;
       if (lv > curLv) {
+        const wasOwned = p.equip.weaponOwned;
         p.equip.weaponOwned = true;
         p.equip.weaponLevel = lv;
         p.equip.activeWeapon = "special";
         if (p.classId === "gunner") { p.reloading = false; p.ammo = getEffectiveMagSize(p); }
-        if (BES.Audio.equipDrop) BES.Audio.equipDrop();
+        if (BES.Audio.equipAcquireFanfare) BES.Audio.equipAcquireFanfare();
+        else if (BES.Audio.equipDrop) BES.Audio.equipDrop();
+        emitNetSfx(state, "equipAcquireFanfare");
         const tag = myEq.name + (lv > 0 ? (" +" + lv) : "");
         addFloatText(state, p.x, p.y - 36, "★ " + tag + " 장착! [Tab/V 교체]", "#ffe26a", true);
-        if (state.onToast) state.onToast("★ [" + tag + "] 획득! 전투 중 [Tab] 또는 [V]로 무기를 교체할 수 있습니다.");
+        if (state.onEquipBanner) {
+          state.onEquipBanner({
+            kind: "weapon",
+            isUpgrade: wasOwned,
+            prevLv: curLv,
+            nextLv: lv,
+            icon: myEq.icon,
+            name: myEq.name,
+            color: myEq.color,
+            desc: myEq.shortDesc + " · [Tab/V] 무기 교체"
+          });
+        }
       } else {
         const enhCosts = C.EQUIPMENT.enhanceCosts || [10, 18, 28, 40, 55];
         const refund = lv > 0 ? (enhCosts[lv - 1] || 55) : (C.EQUIPMENT.shopCost || 25);
@@ -2670,12 +2684,28 @@ BES.Entities = (function () {
       if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(mySh.id, lv);
       const curLv = p.equip.shieldLevel;
       if (lv > curLv) {
+        const wasOwned = curLv >= 0;
         p.equip.shieldLevel = lv;
         recalcPlayerStats(p, p.upgrades || state.upgrades, state.hiddenBuffStacks, p.relics || state.relics, p.passives || state.passives);
-        if (BES.Audio.equipDrop) BES.Audio.equipDrop();
+        if (BES.Audio.equipAcquireFanfare) BES.Audio.equipAcquireFanfare();
+        else if (BES.Audio.equipDrop) BES.Audio.equipDrop();
+        emitNetSfx(state, "equipAcquireFanfare");
         const tag = mySh.name + (lv > 0 ? (" +" + lv) : "");
+        const effDef = (mySh.baseDef || 3) + lv * 2;
+        const effCd = Math.max(mySh.minCd || 2.0, (mySh.baseCd || 6.0) - lv * (mySh.cdStep || 0.8));
         addFloatText(state, p.x, p.y - 36, "🛡 " + tag + " 장착!", "#59d99b", true);
-        if (state.onToast) state.onToast("🛡 [" + tag + "] 자동 장착 완료!");
+        if (state.onEquipBanner) {
+          state.onEquipBanner({
+            kind: "shield",
+            isUpgrade: wasOwned,
+            prevLv: curLv,
+            nextLv: lv,
+            icon: mySh.icon,
+            name: mySh.name,
+            color: mySh.color,
+            desc: "방어력 +" + effDef + " · " + effCd.toFixed(1) + "초마다 피격 방어 효과 발동!"
+          });
+        }
       } else {
         const enhCosts = C.EQUIPMENT.enhanceCosts || [10, 18, 28, 40, 55];
         const refund = lv > 0 ? (enhCosts[lv - 1] || 55) : (C.EQUIPMENT.shopCost || 25);

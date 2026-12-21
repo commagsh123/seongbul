@@ -431,9 +431,61 @@ BES.Systems = (function () {
 
   function isHofEligible(score) {
     if (score <= 0) return false;
+    if (BES.CONFIG && BES.CONFIG.HOF_API_URL) return true;
     const hof = loadHof();
     if (hof.length < 5) return true;
     return score > (hof[hof.length - 1].score || 0);
+  }
+
+  async function fetchOnlineHof() {
+    const url = BES.CONFIG && BES.CONFIG.HOF_API_URL;
+    if (!url) return { ok: false, records: loadHof(), offline: true };
+    try {
+      const resp = await fetch(url + "?t=" + Date.now(), { method: "GET", cache: "no-store" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const data = await resp.json();
+      if (data && data.ok && Array.isArray(data.records)) {
+        try { localStorage.setItem("bes_online_hof_cache_v1", JSON.stringify(data.records.slice(0, 30))); } catch (_) {}
+        return { ok: true, records: data.records.slice(0, 30), offline: false };
+      }
+      throw new Error("Invalid payload");
+    } catch (err) {
+      let cached = [];
+      try { cached = JSON.parse(localStorage.getItem("bes_online_hof_cache_v1") || "[]"); } catch (_) {}
+      return { ok: false, records: cached.length ? cached : loadHof(), offline: true, error: String(err) };
+    }
+  }
+
+  async function submitOnlineHof(entry) {
+    const url = BES.CONFIG && BES.CONFIG.HOF_API_URL;
+    if (!url) return { ok: false, offline: true };
+    try {
+      const payload = {
+        date: new Date().toISOString().slice(0, 10),
+        name: String(entry.name || "무명 퇴마사").trim().slice(0, 10) || "무명 퇴마사",
+        classId: (entry.classId === "gunner" || entry.classId === "monk") ? entry.classId : "warrior",
+        score: Math.max(0, Math.round(Number(entry.score) || 0)),
+        cleared: Math.max(0, Math.round(Number(entry.cleared) || 0)),
+        reach: Math.max(1, Math.round(Number(entry.reach) || 1)),
+        partySize: Math.max(1, Math.min(5, Math.round(Number(entry.partySize) || 1))),
+        isDaily: !!entry.isDaily
+      };
+      // text/plain 헤더 사용으로 Google Apps Script CORS preflight 회피
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const data = await resp.json();
+      if (data && data.ok && Array.isArray(data.records)) {
+        try { localStorage.setItem("bes_online_hof_cache_v1", JSON.stringify(data.records.slice(0, 30))); } catch (_) {}
+        return { ok: true, records: data.records.slice(0, 30), offline: false };
+      }
+      return { ok: true, records: null, offline: false };
+    } catch (err) {
+      return { ok: false, offline: true, error: String(err) };
+    }
   }
 
   function addHofEntry(entry) {
@@ -551,6 +603,8 @@ BES.Systems = (function () {
     loadHof: loadHof,
     isHofEligible: isHofEligible,
     addHofEntry: addHofEntry,
+    fetchOnlineHof: fetchOnlineHof,
+    submitOnlineHof: submitOnlineHof,
     loadSettings: loadSettings,
     saveSettings: saveSettings,
     exportBackupJson: exportBackupJson,
