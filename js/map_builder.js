@@ -61,7 +61,8 @@ BES.MapBuilder = (function () {
   // ---------------------------------------------------------
   // 2. 건물 내부 전장 생성 — 사방 내벽 · 8자 드리블 기둥 · 중앙 핵심 · 화톳불 · 소품
   // ---------------------------------------------------------
-  function createIndoorBuilding(stageSpec, diffCfg) {
+  function createIndoorBuilding(stageSpec, diffCfg, opts) {
+    const o = opts || {};
     const arSpec = stageSpec.arenaSpec;
     const worldW = arSpec.worldW;
     const worldH = arSpec.worldH;
@@ -83,25 +84,80 @@ BES.MapBuilder = (function () {
     const cx = Math.round(worldW / 2);
     const cy = Math.round(arena.top + innerH / 2);
 
-    // 핵심 체력: 인원수에 정비례! (유저 단/레벨과는 무관)
-    const maxHp = Math.round(stageSpec.coreHpBase * diffCfg.coreHpMult * stageSpec.partySize);
+    const isBoss = (stageSpec.num % 3 === 0);
+    // v2.7.1 보스 유형 3종 랜덤 추첨 (직전 보스 중복 제외 · 멀티 호스트 지정 지원)
+    let bossGimmick = null;
+    if (isBoss) {
+      if (o.bossGimmick) {
+        bossGimmick = o.bossGimmick;
+      } else {
+        const pool = (C.BOSS_GIMMICKS || ["seal_pillars", "moving_core", "mirror_room"]).filter(function (g) {
+          return g !== o.lastBossGimmick;
+        });
+        bossGimmick = pool[Math.floor(Math.random() * pool.length)] || "seal_pillars";
+      }
+    }
 
-    // 중앙 악령핵 (피해 100%, 성불부적 드랍)
+    // 핵심 체력: 인원수에 정비례 (+ 챕터 분기 영혼의 맥 보정)
+    const chHpMult = (o.chapterMod && o.chapterMod.id === "soul_rush") ? 1.10 : 1.0;
+    const maxHp = Math.round(stageSpec.coreHpBase * diffCfg.coreHpMult * stageSpec.partySize * chHpMult);
+
+    // v2.7.1 일반 채 악령핵 위치 랜덤 전술 프리셋 (5곳 중 택1 · 정문 안전거리 보장)
+    let coreCx = cx;
+    let coreCy = cy;
+    if (!isBoss) {
+      const presets = [
+        { x: cx, y: cy },
+        { x: cx, y: Math.round(arena.top + innerH * 0.30) },
+        { x: Math.round(arena.left + innerW * 0.30), y: Math.round(cy - innerH * 0.05) },
+        { x: Math.round(arena.right - innerW * 0.30), y: Math.round(cy - innerH * 0.05) },
+        { x: Math.round(cx + (Math.random() < 0.5 ? -1 : 1) * innerW * 0.21), y: Math.round(arena.top + innerH * 0.33) }
+      ];
+      const pick = presets[Math.floor(Math.random() * presets.length)];
+      coreCx = pick.x;
+      coreCy = pick.y;
+    }
+
+    // 중앙(또는 전술 위치) 악령핵 (피해 100%, 성불부적 드랍)
     const core = {
       kind: "core",
       label: "악령핵",
-      x: cx - 44,
-      y: cy - 44,
+      x: coreCx - 44,
+      y: coreCy - 44,
       w: 88,
       h: 88,
-      cx: cx,
-      cy: cy,
+      cx: coreCx,
+      cy: coreCy,
       hitFlash: 0,
       eyeHitTimer: 0,
       eyeWinceTimer: 0
     };
 
-    // 내부 8자 드리블 회랑형 기둥 배치 (인원수별 4 ~ 12개, 피해 35%, 부적 무드랍)
+    // v2.7.1 일반 채(2채 이상) 확률적 1면 거울 방패 (요경 · 허상!)
+    let mirrorShield = null;
+    if (!isBoss && stageSpec.num >= 2) {
+      const mirrorProb = Math.min(0.75, 0.25 + (stageSpec.num - 2) * 0.10);
+      if (Math.random() < mirrorProb) {
+        const sides = ["N", "S", "E", "W"];
+        const side = sides[Math.floor(Math.random() * sides.length)];
+        const off = 56;
+        let mx = coreCx, my = coreCy, mw = 86, mh = 16;
+        if (side === "N") { my = coreCy - off; mw = 86; mh = 16; }
+        else if (side === "S") { my = coreCy + off; mw = 86; mh = 16; }
+        else if (side === "W") { mx = coreCx - off; mw = 16; mh = 86; }
+        else { mx = coreCx + off; mw = 16; mh = 86; }
+        mirrorShield = {
+          side: side,
+          cx: mx, cy: my,
+          x: Math.round(mx - mw / 2),
+          y: Math.round(my - mh / 2),
+          w: mw, h: mh,
+          hitFlash: 0
+        };
+      }
+    }
+
+    // 내부 기둥 배치 (일반 채: 핵심과 겹침 회피 회랑형 / 보스 채: 3종 레이아웃 랜덤 + 랜덤 오프셋)
     const pillars = [];
     const pairs = arSpec.pillarPairs; // 한 줄당 기둥 쌍 수 (2 ~ 6 → 총 4 ~ 12개)
     const topRowY = Math.round(arena.top + innerH * 0.27) - 32;
@@ -111,47 +167,103 @@ BES.MapBuilder = (function () {
     const pw = 44;
     const ph = 64; // 2.5D 세로 입체 기둥
 
-    let pIdx = 1;
-    for (let i = 0; i < pairs; i++) {
-      const t = pairs === 1 ? 0.5 : i / (pairs - 1);
-      const px = Math.round(arena.left + marginX + usableW * t - pw / 2);
-      // 중앙 진입로(비단길) 위에는 기둥을 피해서 깔끔한 대칭 회랑 확보
-      const nudge = Math.abs(px + pw / 2 - cx) < 76 ? (px + pw / 2 < cx ? -68 : 68) : 0;
+    function tryAddPillar(px0, py0, idxLabel) {
+      let px = Math.max(arena.left + 84, Math.min(arena.right - 84 - pw, Math.round(px0)));
+      let py = Math.max(arena.top + 64, Math.min(arena.bottom - 92 - ph, Math.round(py0)));
+      const pcx = px + pw / 2;
+      const pcy = py + ph * 0.65;
+      // 악령핵 또는 거울 방패와 너무 가까우면 바깥으로 밀어냄
+      const minCoreDist = mirrorShield ? 142 : 122;
+      if (Math.hypot(pcx - coreCx, pcy - coreCy) < minCoreDist) {
+        const ang = Math.atan2(pcy - coreCy, pcx - coreCx) || 0.7;
+        px = Math.max(arena.left + 84, Math.min(arena.right - 84 - pw, Math.round(coreCx + Math.cos(ang) * (minCoreDist + 14) - pw / 2)));
+        py = Math.max(arena.top + 64, Math.min(arena.bottom - 92 - ph, Math.round(coreCy + Math.sin(ang) * (minCoreDist + 14) - ph * 0.65)));
+      }
+      // 남쪽 정문 입장 스폰 지점과 겹침 방지
+      if (Math.hypot((px + pw / 2) - cx, (py + ph * 0.65) - (arena.bottom - 58)) < 110) {
+        py = Math.max(arena.top + 64, py - 95);
+      }
+      // 기존 기둥과 너무 가까우면 스킵
+      for (let k = 0; k < pillars.length; k++) {
+        if (Math.hypot((px + pw / 2) - (pillars[k].x + pw / 2), (py + ph / 2) - (pillars[k].y + ph / 2)) < 96) {
+          return;
+        }
+      }
       pillars.push({
         kind: "pillar",
-        label: "내부 기둥 " + (pIdx++),
-        x: px + nudge,
-        y: topRowY,
-        w: pw,
-        h: ph,
-        hitFlash: 0,
-        dmgTaken: 0,
-        poisonCd: 3.5 + (i % 3) * 2.0
-      });
-      pillars.push({
-        kind: "pillar",
-        label: "내부 기둥 " + (pIdx++),
-        x: px + nudge,
-        y: botRowY,
-        w: pw,
-        h: ph,
-        hitFlash: 0,
-        dmgTaken: 0,
-        poisonCd: 5.0 + ((i + 1) % 3) * 2.0
+        label: "내부 기둥 " + idxLabel,
+        x: px, y: py, w: pw, h: ph,
+        hitFlash: 0, dmgTaken: 0,
+        poisonCd: 3.5 + (idxLabel % 3) * 2.0
       });
     }
 
-    if (stageSpec.num % 9 === 3 && pillars.length >= 2) {
+    let pIdx = 1;
+    if (isBoss) {
+      const targetCount = pairs * 2;
+      const layoutMode = ["corridor", "diamond", "asymmetric"][Math.floor(Math.random() * 3)];
+      if (layoutMode === "diamond") {
+        const rx = innerW * 0.30;
+        const ry = innerH * 0.30;
+        const rotOff = Math.random() * Math.PI * 0.5;
+        for (let i = 0; i < targetCount; i++) {
+          const a = rotOff + (Math.PI * 2 * i) / targetCount;
+          const jx = (Math.random() - 0.5) * 44;
+          const jy = (Math.random() - 0.5) * 34;
+          tryAddPillar(cx + Math.cos(a) * rx + jx - pw / 2, cy + Math.sin(a) * ry + jy - ph / 2, pIdx++);
+        }
+      } else if (layoutMode === "asymmetric") {
+        for (let i = 0; i < targetCount; i++) {
+          for (let tries = 0; tries < 25; tries++) {
+            const rx = arena.left + 110 + Math.random() * (innerW - 220 - pw);
+            const ry = arena.top + 74 + Math.random() * (innerH - 170 - ph);
+            if (Math.hypot(rx + pw / 2 - coreCx, ry + ph * 0.65 - coreCy) < 150) continue;
+            if (Math.hypot(rx + pw / 2 - cx, ry + ph * 0.65 - (arena.bottom - 58)) < 120) continue;
+            const prevLen = pillars.length;
+            tryAddPillar(rx, ry, pIdx);
+            if (pillars.length > prevLen) { pIdx++; break; }
+          }
+        }
+      } else {
+        for (let i = 0; i < pairs; i++) {
+          const t = pairs === 1 ? 0.5 : i / (pairs - 1);
+          const basePx = Math.round(arena.left + marginX + usableW * t - pw / 2);
+          const nudge = Math.abs(basePx + pw / 2 - cx) < 76 ? (basePx + pw / 2 < cx ? -68 : 68) : 0;
+          tryAddPillar(basePx + nudge + (Math.random() - 0.5) * 54, topRowY + (Math.random() - 0.5) * 48, pIdx++);
+          tryAddPillar(basePx + nudge + (Math.random() - 0.5) * 54, botRowY + (Math.random() - 0.5) * 48, pIdx++);
+        }
+      }
+      // 만약 랜덤 충돌로 기둥이 2개 미만이면 안전 폴백
+      if (pillars.length < 2) {
+        tryAddPillar(arena.left + 150, topRowY, pIdx++);
+        tryAddPillar(arena.right - 150 - pw, botRowY, pIdx++);
+      }
+    } else {
+      for (let i = 0; i < pairs; i++) {
+        const t = pairs === 1 ? 0.5 : i / (pairs - 1);
+        const px = Math.round(arena.left + marginX + usableW * t - pw / 2);
+        const nudge = Math.abs(px + pw / 2 - cx) < 76 ? (px + pw / 2 < cx ? -68 : 68) : 0;
+        tryAddPillar(px + nudge, topRowY, pIdx++);
+        tryAddPillar(px + nudge, botRowY, pIdx++);
+      }
+    }
+
+    // v2.7.1 봉인 기둥 보스: 고정(0, 끝) 대신 전체 기둥 중 랜덤 선택!
+    if (bossGimmick === "seal_pillars" && pillars.length >= 2) {
       const sHp = Math.max(90, Math.round(maxHp * 0.14));
-      pillars[0].sealPillar = true;
-      pillars[0].sealHp = sHp;
-      pillars[0].sealMaxHp = sHp;
-      pillars[0].sealBroken = false;
-      const lastP = pillars[pillars.length - 1];
-      lastP.sealPillar = true;
-      lastP.sealHp = sHp;
-      lastP.sealMaxHp = sHp;
-      lastP.sealBroken = false;
+      const idxs = pillars.map(function (_, i) { return i; });
+      for (let i = idxs.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = idxs[i]; idxs[i] = idxs[j]; idxs[j] = tmp;
+      }
+      const sealCount = Math.min(pillars.length, stageSpec.partySize >= 4 ? 3 : 2);
+      for (let k = 0; k < sealCount; k++) {
+        const pl = pillars[idxs[k]];
+        pl.sealPillar = true;
+        pl.sealHp = sHp;
+        pl.sealMaxHp = sHp;
+        pl.sealBroken = false;
+      }
     }
 
     // 사방 내벽 상태 객체 (공격 시 3~5% 피해, 벽면 균열 + 핵심까지 혈맥 파동!)
@@ -210,7 +322,6 @@ BES.MapBuilder = (function () {
     for (let i = 0; i < propCount; i++) {
       const px = Math.round(arena.left + 26 + rand() * (innerW - 52));
       const py = Math.round(arena.top + 26 + rand() * (innerH - 52));
-      // 중앙 핵심 제단과 비단길 정중앙은 깔끔하게 비움
       if (Math.hypot(px - cx, py - cy) < 135) continue;
       if (Math.abs(px - cx) < 56 && py > cy) continue;
       let kind = propKinds[Math.floor(rand() * propKinds.length)];
@@ -245,7 +356,7 @@ BES.MapBuilder = (function () {
           for (let tries = 0; tries < 60; tries++) {
             const rx = Math.round(arena.left + padX + Math.random() * (innerW - padX * 2));
             const ry = Math.round(arena.top + padY + Math.random() * (innerH - padY * 2));
-            if (Math.hypot(rx - cx, ry - cy) < 148) continue;
+            if (Math.hypot(rx - coreCx, ry - coreCy) < 156) continue;
             if (Math.hypot(rx - cx, ry - (arena.bottom - 58)) < 120) continue;
             let clash = false;
             for (let pi = 0; pi < pillars.length; pi++) {
@@ -270,7 +381,7 @@ BES.MapBuilder = (function () {
               y: Math.round(arena.top + 110 + Math.random() * Math.max(80, innerH - 220))
             };
           }
-          const nearCore = Math.hypot(chosen.x - cx, chosen.y - cy) < 255;
+          const nearCore = Math.hypot(chosen.x - coreCx, chosen.y - coreCy) < 255;
           let nearPillar = false;
           for (let pi = 0; pi < pillars.length; pi++) {
             if (Math.hypot(chosen.x - (pillars[pi].x + pillars[pi].w / 2), chosen.y - (pillars[pi].y + pillars[pi].h * 0.65)) < 115) { nearPillar = true; break; }
@@ -280,13 +391,12 @@ BES.MapBuilder = (function () {
         return list;
       })(),
       incense: (function () {
-        // v2.3 일반 채(3·6·9채 보스 전각 제외) 리스크·리턴 기믹: 금단의 향로
-        if (stageSpec.num % 3 === 0) return null;
+        if (isBoss) return null;
         const padX = 82, padY = 74;
         for (let tries = 0; tries < 60; tries++) {
           const rx = Math.round(arena.left + padX + Math.random() * (innerW - padX * 2));
           const ry = Math.round(arena.top + padY + Math.random() * (innerH - padY * 2));
-          if (Math.hypot(rx - cx, ry - cy) < 170) continue;
+          if (Math.hypot(rx - coreCx, ry - coreCy) < 174) continue;
           if (Math.hypot(rx - cx, ry - (arena.bottom - 58)) < 130) continue;
           let clash = false;
           for (let pi = 0; pi < pillars.length; pi++) {
@@ -307,7 +417,7 @@ BES.MapBuilder = (function () {
         for (let tries = 0; tries < 60; tries++) {
           const rx = Math.round(arena.left + padX + Math.random() * (innerW - padX * 2));
           const ry = Math.round(arena.top + padY + Math.random() * (innerH - padY * 2));
-          if (Math.hypot(rx - cx, ry - cy) < 175) continue;
+          if (Math.hypot(rx - coreCx, ry - coreCy) < 178) continue;
           if (Math.hypot(rx - cx, ry - (arena.bottom - 58)) < 130) continue;
           let clash = false;
           for (let pi = 0; pi < pillars.length; pi++) {
@@ -326,9 +436,10 @@ BES.MapBuilder = (function () {
       hp: maxHp,
       maxHp: maxHp,
       corePhase: 1,
-      bossGimmick: (stageSpec.num % 9 === 0) ? "mirror_room" : ((stageSpec.num % 9 === 6) ? "moving_core" : ((stageSpec.num % 9 === 3) ? "seal_pillars" : null)),
+      bossGimmick: bossGimmick,
+      mirrorShield: mirrorShield,
       mirrorClones: (function () {
-        if (stageSpec.num % 9 !== 0) return [];
+        if (bossGimmick !== "mirror_room") return [];
         const offX = Math.round(Math.min(260, innerW * 0.24));
         const offY = Math.round(Math.min(115, innerH * 0.16));
         return [
@@ -350,9 +461,9 @@ BES.MapBuilder = (function () {
       bossPhase2Triggered: false,
       sealBrokenNotified: false,
       scoreMult: stageSpec.scoreMult || 1.0,
-      slainKarmaCount: 0, // 이번 채에서 무기로 소멸시킨 인질 수 k → 다음 소멸 배수 (k+1)!
+      slainKarmaCount: 0,
       aiTier: stageSpec.aiTier || 1,
-      isolated: false, // 인질 전원 성불 시 true → 핵심 피해 +20%
+      isolated: false,
       totalPool: stageSpec.totalPool,
       remainingPool: stageSpec.totalPool,
       maxConcurrent: stageSpec.maxConcurrent,

@@ -301,7 +301,8 @@ BES.Entities = (function () {
     const conceptSpd = (b && b.concept) ? b.concept.hostageSpdMult : 1.0;
 
     const progFactor = sc.stage1BaseSpdRatio + stageIdx * sc.stageSpdStep + entryLvAdd * sc.entryLevelSpdStep;
-    const rawSpd = baseSpd * progFactor * diff.enemySpdMult * conceptSpd * (elite ? 1.10 : 1.0);
+    const chSpdMult = (state.chapterMod && state.chapterMod.id === "tal_rich") ? 1.06 : 1.0;
+    const rawSpd = baseSpd * progFactor * diff.enemySpdMult * conceptSpd * chSpdMult * (elite ? 1.10 : 1.0);
     const pEffSpd = getPlayerEffectiveSpd(state);
     const isFast = elite || typeId === "melee4";
     const cap = pEffSpd * (isFast ? sc.fastSpdCapRatio : sc.normalSpdCapRatio);
@@ -340,7 +341,8 @@ BES.Entities = (function () {
     const sc = C.SCALING;
     const typeId = forcedType || pickHostageType(stageSpec);
     const def = C.HOSTAGE_TYPES[typeId];
-    const eliteChance = stageSpec.baseEliteChance + diff.eliteBonusChance;
+    const chEliteAdd = (state.chapterMod && state.chapterMod.id === "blood_hunt") ? 0.08 : 0;
+    const eliteChance = stageSpec.baseEliteChance + diff.eliteBonusChance + chEliteAdd;
     const elite = Math.random() < eliteChance;
     const mult = elite ? 1.85 : 1.0;
 
@@ -671,7 +673,8 @@ BES.Entities = (function () {
     if (!p || p.dead) return;
     const dCnt = state.isMulti ? (p.deaths || 0) : (state.stats.totalDeaths || 0);
     const expMult = getDeathExpMult(dCnt);
-    const gained = Math.max(1, Math.round(baseAmount * expMult));
+    const chExpMult = (state.chapterMod && state.chapterMod.id === "soul_rush") ? 1.25 : 1.0;
+    const gained = Math.max(1, Math.round(baseAmount * expMult * chExpMult));
     p.exp += gained;
 
     while (p.exp >= p.expNext) {
@@ -756,7 +759,8 @@ BES.Entities = (function () {
 
     state.combo += 1;
     const cMult = getComboMult(state.combo);
-    const scoreGain = Math.round(h.score * cMult);
+    const chScoreMult = (state.chapterMod && state.chapterMod.id === "blood_hunt") ? 1.35 : 1.0;
+    const scoreGain = Math.round(h.score * cMult * chScoreMult);
 
     state.stats.stageExorcised += 1;
     state.stats.totalExorcised += 1;
@@ -823,7 +827,32 @@ BES.Entities = (function () {
           state.rings.push({ x: p.x, y: p.y, r: 10, maxR: 62, color: "#ffe26a", life: 0.35, maxLife: 0.35 });
         }
       }
+      if (state.chapterMod && state.chapterMod.id === "soul_rush") soulDropVal += 1;
       spawnDrop(state, "soul", h.x, h.y, soulDropVal);
+      // v2.7.1 성불 인질 확률적 아군 수호령 전환 (어그로·탱킹 · 동시 최대 2명 · 오폭 면역)
+      if (h.role !== "lucky" && state.allies && state.allies.length < 2) {
+        const allyChance = (state.chapterMod && state.chapterMod.id === "ally_grace") ? 0.36 : 0.18;
+        if (Math.random() < allyChance) {
+          const allyDur = (state.chapterMod && state.chapterMod.id === "ally_grace") ? 15.0 : 11.0;
+          const allyHp = Math.max(95, Math.round(h.maxHp * 2.4));
+          state.allies.push({
+            id: ++state.nextEntityId,
+            typeId: h.typeId,
+            x: h.x, y: h.y,
+            r: 14,
+            hp: allyHp, maxHp: allyHp,
+            life: allyDur, maxLife: allyDur,
+            scale: h.scale || 1.0,
+            bobPhase: Math.random() * 6.28,
+            animTime: 0,
+            hurtFlash: 0,
+            spd: 118
+          });
+          if (BES.Audio.allySummon) BES.Audio.allySummon();
+          state.rings.push({ x: h.x, y: h.y, r: 8, maxR: 62, color: "#7cf2c8", life: 0.42, maxLife: 0.42 });
+          addFloatText(state, h.x, h.y - 40, "🛡 수호령 합류! (어그로 탱킹)", "#7cf2c8", true);
+        }
+      }
       if (state.stageTimeLeft > 0) {
         const diffCap = (C.DIFFICULTIES[state.diffId] && C.DIFFICULTIES[state.diffId].stageTimeLimit) || C.STAGE_TIME_LIMIT;
         state.stageTimeLeft = Math.min(diffCap, state.stageTimeLeft + bonusSec);
@@ -1209,8 +1238,9 @@ BES.Entities = (function () {
 
       // 성불부적 드랍 (기본 + 컨셉 + 비전 + 유물 황금요령 + 막판 15초 역전 보정)
       const diff = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
+      const chTalAdd = (state.chapterMod && state.chapterMod.id === "tal_rich") ? 0.12 : 0;
       const dropChance = diff.talismanDropChance + (b.concept.talismanDropBonus || 0) +
-        (p.talismanDropAdd || 0) + (isUrgent ? C.SCALING.urgentDropBonus : 0) + (b.eyeState === "open" ? 0.14 : 0);
+        (p.talismanDropAdd || 0) + chTalAdd + (isUrgent ? C.SCALING.urgentDropBonus : 0) + (b.eyeState === "open" ? 0.14 : 0);
       if (b.dropCooldown <= 0 && Math.random() < dropChance) {
         b.dropCooldown = 0.45;
         const angle = Math.random() * Math.PI * 2;
@@ -1343,6 +1373,7 @@ BES.Entities = (function () {
       while (state.hostages.length > 0) {
         exorciseHostage(state, state.hostages[0], 0, "일괄 성불!", false, false);
       }
+      state.allies = [];
       state.hazards = [];
       state.projectiles = [];
     }
@@ -1433,6 +1464,30 @@ BES.Entities = (function () {
     return null;
   }
 
+  function triggerMirrorDeflect(state, hx, hy) {
+    const b = state.building;
+    if (b && b.mirrorShield) b.mirrorShield.hitFlash = 0.24;
+    if (BES.Audio.mirrorDeflect) BES.Audio.mirrorDeflect(); else BES.Audio.sealDeflect();
+    addBurst(state, hx, hy, "#aef0ff", 10);
+    state.rings.push({ x: hx, y: hy, r: 6, maxR: 36, color: "#aef0ff", life: 0.24, maxLife: 0.24 });
+    addFloatText(state, hx, hy - 18, "허상!", "#c7f2ff", true);
+  }
+
+  function isMeleeBlockedByMirror(b, p, useSpear, tipX, tipY, slashX, slashY, slashR) {
+    if (!b || !b.mirrorShield) return false;
+    const ms = b.mirrorShield;
+    const touched = useSpear
+      ? segHitsRect(p.x, p.y, tipX, tipY, 14, ms)
+      : circleHitsRect(slashX, slashY, slashR, ms);
+    if (!touched) return false;
+    // 공격자가 거울 쪽 방위에 있으면 핵심 공격이 거울에 막혀 허상 처리됨
+    if (ms.side === "N" && p.y < b.core.cy - 10) return true;
+    if (ms.side === "S" && p.y > b.core.cy + 10) return true;
+    if (ms.side === "W" && p.x < b.core.cx - 10) return true;
+    if (ms.side === "E" && p.x > b.core.cx + 10) return true;
+    return false;
+  }
+
   function performAttack(state) {
     const p = state.player;
     if (p.attackCd > 0 || state.scene !== "indoor" || state.purifyAnim > 0) return;
@@ -1446,7 +1501,8 @@ BES.Entities = (function () {
 
     const isLastStand = BES.Systems.hasPassive(state.passives, "last_stand") && (p.hp / p.maxHp <= 0.40);
     const isUrgent = state.stageTimeLeft <= C.URGENT_STAGE_SEC;
-    const bonusCrit = (isLastStand ? 0.10 : 0) + (isUrgent ? C.SCALING.urgentCritBonus : 0) + (p.feverTimer > 0 ? 0.30 : 0);
+    const chCritAdd = (state.chapterMod && state.chapterMod.id === "blood_hunt") ? 0.12 : 0;
+    const bonusCrit = (isLastStand ? 0.10 : 0) + chCritAdd + (isUrgent ? C.SCALING.urgentCritBonus : 0) + (p.feverTimer > 0 ? 0.30 : 0);
 
     if (p.classId === "warrior") {
       const useSpear = isUsingSpecialWeapon(p);
@@ -1572,7 +1628,10 @@ BES.Entities = (function () {
       const hitCore = useSpear
         ? segHitsRect(p.x, p.y, tipX, tipY, useSwordSoul ? 22 : 16, b.core)
         : circleHitsRect(slashX, slashY, useSwordSoul ? 44 : 34, b.core);
-      if (hitCore) {
+      const blockedMirror = isMeleeBlockedByMirror(b, p, useSpear, tipX, tipY, slashX, slashY, useSwordSoul ? 44 : 34);
+      if (blockedMirror) {
+        triggerMirrorDeflect(state, b.mirrorShield.cx, b.mirrorShield.cy);
+      } else if (hitCore) {
         hitBuildingPart(state, b.core, effAtk, useSpear ? b.core.cx : slashX, useSpear ? b.core.cy : slashY, isCrit);
       } else {
         let hitStruct = false;
@@ -2451,6 +2510,7 @@ BES.Entities = (function () {
 
     if (b.dropCooldown > 0) b.dropCooldown -= dt;
     if (b.core.hitFlash > 0) b.core.hitFlash -= dt;
+    if (b.mirrorShield && b.mirrorShield.hitFlash > 0) b.mirrorShield.hitFlash = Math.max(0, b.mirrorShield.hitFlash - dt);
     if (b.core.eyeHitTimer > 0) b.core.eyeHitTimer -= dt;
     if (b.core.eyeWinceTimer > 0) b.core.eyeWinceTimer -= dt;
     ["north", "south", "west", "east"].forEach(function (side) {
@@ -2664,6 +2724,42 @@ BES.Entities = (function () {
             addFloatText(state, ch.x, ch.y - 26, "[" + cdef.name + "] 교체 + 부적 2장" + bonusTxt, "#ffe26a", true);
           }
         }
+      }
+    }
+
+    // v2.7.1 아군 수호령 업데이트 (주변 인질 쪽으로 다가가 어그로 탱킹 · 11~15초 후 승천)
+    if (state.allies && state.allies.length > 0) {
+      for (let ai = state.allies.length - 1; ai >= 0; ai--) {
+        const al = state.allies[ai];
+        al.life -= dt;
+        al.bobPhase = (al.bobPhase || 0) + dt * 6;
+        al.animTime = (al.animTime || 0) + dt * 7;
+        if (al.hurtFlash > 0) al.hurtFlash = Math.max(0, al.hurtFlash - dt);
+        if (al.life <= 0 || al.hp <= 0) {
+          addBurst(state, al.x, al.y, "#7cf2c8", 12);
+          state.ascensions.push({ x: al.x, y: al.y, vy: -58, scale: al.scale || 1, color: "#7cf2c8", life: 0.7, maxLife: 0.7 });
+          addFloatText(state, al.x, al.y - 20, "수호령 승천", "#7cf2c8", false);
+          state.allies.splice(ai, 1);
+          continue;
+        }
+        // 가장 가까운 적 인질을 향해 이동해 앞을 가로막고 어그로 유지
+        let nearH = null, nearHD = 340;
+        for (let hi = 0; hi < state.hostages.length; hi++) {
+          const hh = state.hostages[hi];
+          if (hh.role === "lucky") continue;
+          const hd = dist(al.x, al.y, hh.x, hh.y);
+          if (hd < nearHD) { nearHD = hd; nearH = hh; }
+        }
+        if (nearH && nearHD > 34) {
+          const adx = (nearH.x - al.x) / nearHD;
+          const ady = (nearH.y - al.y) / nearHD;
+          al.x += adx * (al.spd || 118) * dt;
+          al.y += ady * (al.spd || 118) * dt;
+        }
+        al.x = clamp(al.x, A.left + al.r, A.right - al.r);
+        al.y = clamp(al.y, A.top + al.r, A.bottom - al.r);
+        resolveCircleRect(al, al.r, b.core);
+        for (let pi = 0; pi < b.pillars.length; pi++) resolveCircleRect(al, al.r, getPillarHitbox(b.pillars[pi]));
       }
     }
 
@@ -2964,11 +3060,21 @@ BES.Entities = (function () {
       }
       h.confused = false;
 
+      let nearAlly = null;
+      if (!targetingDecoy && state.allies && state.allies.length > 0) {
+        let bestAD = 245;
+        for (let ai = 0; ai < state.allies.length; ai++) {
+          const al = state.allies[ai];
+          if (al.hp <= 0) continue;
+          const ad = dist(h.x, h.y, al.x, al.y);
+          if (ad < bestAD) { bestAD = ad; nearAlly = al; }
+        }
+      }
       const nearP = state.isMulti ? (getNearestAlivePlayer(state, h.x, h.y) || p) : p;
-      const tgtX = targetingDecoy ? state.decoy.x : nearP.x;
-      const tgtY = targetingDecoy ? state.decoy.y : nearP.y;
-      const tgtVx = targetingDecoy ? 0 : nearP.vx;
-      const tgtVy = targetingDecoy ? 0 : nearP.vy;
+      const tgtX = targetingDecoy ? state.decoy.x : (nearAlly ? nearAlly.x : nearP.x);
+      const tgtY = targetingDecoy ? state.decoy.y : (nearAlly ? nearAlly.y : nearP.y);
+      const tgtVx = (targetingDecoy || nearAlly) ? 0 : nearP.vx;
+      const tgtVy = (targetingDecoy || nearAlly) ? 0 : nearP.vy;
       const dToT = dist(h.x, h.y, tgtX, tgtY) || 1;
       const dx = (tgtX - h.x) / dToT;
       const dy = (tgtY - h.y) / dToT;
@@ -3150,7 +3256,23 @@ BES.Entities = (function () {
         h.facingAngle = Math.atan2(h.y - prevHy, h.x - prevHx);
       }
 
-      const contactTargets = state.isMulti ? getAlivePlayers(state) : [p];
+      // 아군 수호령과 접촉 시 수호령이 대신 탱킹!
+      let hitAlly = false;
+      if (state.allies && state.allies.length > 0 && h.contactCd <= 0) {
+        for (let ai = 0; ai < state.allies.length; ai++) {
+          const al = state.allies[ai];
+          if (al.hp > 0 && dist(h.x, h.y, al.x, al.y) < h.r + al.r + 6) {
+            h.contactCd = 0.78;
+            al.hp = Math.max(0, al.hp - h.atk);
+            al.hurtFlash = 0.20;
+            addBurst(state, al.x, al.y, "#7cf2c8", 5);
+            addFloatText(state, al.x, al.y - 20, "탱킹 -" + h.atk, "#7cf2c8", false);
+            hitAlly = true;
+            break;
+          }
+        }
+      }
+      const contactTargets = hitAlly ? [] : (state.isMulti ? getAlivePlayers(state) : [p]);
       for (let ci = 0; ci < contactTargets.length; ci++) {
         const cp = contactTargets[ci];
         if (!cp || cp.dead) continue;
@@ -3223,6 +3345,10 @@ BES.Entities = (function () {
             }
           }
         }
+        if (!consumed && b.mirrorShield && circleHitsRect(pr.x, pr.y, pr.r + 3, b.mirrorShield)) {
+          triggerMirrorDeflect(state, pr.x, pr.y);
+          consumed = true;
+        }
         if (!consumed && circleHitsRect(pr.x, pr.y, pr.r, b.core)) {
           hitBuildingPart(state, b.core, pr.dmg, pr.x, pr.y, pr.crit);
           consumed = true;
@@ -3286,6 +3412,12 @@ BES.Entities = (function () {
               hitMirrorClone(state, cl, pr.x, pr.y);
             }
           }
+        }
+        if (!pr.hitCore && b.mirrorShield && circleHitsRect(pr.x, pr.y, pr.r * 0.7, b.mirrorShield)) {
+          pr.hitCore = true;
+          triggerMirrorDeflect(state, b.mirrorShield.cx, b.mirrorShield.cy);
+          state.projectiles.splice(i, 1);
+          continue;
         }
         if (!pr.hitCore && circleHitsRect(pr.x, pr.y, pr.r, b.core)) {
           pr.hitCore = true;
@@ -3386,6 +3518,22 @@ BES.Entities = (function () {
           }
         }
         if (blocked) { state.projectiles.splice(i, 1); continue; }
+        let allyBlocked = false;
+        if (state.allies && state.allies.length > 0) {
+          for (let ai = 0; ai < state.allies.length; ai++) {
+            const al = state.allies[ai];
+            if (al.hp > 0 && dist(pr.x, pr.y, al.x, al.y) <= pr.r + al.r + 3) {
+              al.hp = Math.max(0, al.hp - pr.dmg);
+              al.hurtFlash = 0.20;
+              addBurst(state, pr.x, pr.y, "#7cf2c8", 6);
+              addFloatText(state, al.x, al.y - 20, "🛡 막음 -" + pr.dmg, "#7cf2c8", false);
+              state.projectiles.splice(i, 1);
+              allyBlocked = true;
+              break;
+            }
+          }
+        }
+        if (allyBlocked) continue;
         const projTargets = state.isMulti ? getAlivePlayers(state) : [p];
         for (let ti = 0; ti < projTargets.length; ti++) {
           const tp = projTargets[ti];

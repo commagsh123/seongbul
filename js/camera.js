@@ -133,6 +133,21 @@ BES.Camera = (function () {
       }
     }
 
+    // 1면 요경 거울 표시
+    if (b.mirrorShield) {
+      const ms = b.mirrorShield;
+      g.fillStyle = "#8ae8ff";
+      g.fillRect(mx + ms.x * scale, my + ms.y * scale, Math.max(3, ms.w * scale), Math.max(3, ms.h * scale));
+    }
+    // 아군 수호령 표시
+    if (state.allies && state.allies.length > 0) {
+      g.fillStyle = "#7cf2c8";
+      for (let i = 0; i < state.allies.length; i++) {
+        g.beginPath();
+        g.arc(mx + state.allies[i].x * scale, my + state.allies[i].y * scale, 2.6, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
     // 짚인형(포수 전술기) 표시
     if (state.decoy && state.decoy.life > 0) {
       g.fillStyle = "#ffae42";

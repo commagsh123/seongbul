@@ -16,6 +16,10 @@ BES.Audio = (function () {
   let lastBeatKind = "ku";
   let lastBeatInterval = 275;
 
+  // v2.7.1 시작화면 전용 고유 메인 테마 (밤숲의 전각 · 느리고 웅장한 동양 5음계 D-F-G-A-C)
+  const BGM_TITLE_A  = [293.66, 0, 349.23, 392.00, 440.00, 0, 392.00, 349.23, 293.66, 0, 261.63, 293.66, 349.23, 0, 220.00, 0];
+  const BGM_TITLE_B  = [440.00, 0, 523.25, 587.33, 523.25, 440.00, 392.00, 0, 349.23, 392.00, 440.00, 349.23, 293.66, 0, 0, 0];
+
   // v1.2.5 4마디 A-A-B-C 전개 (거문고 저음 → 고음 대금/해금 전개 → 꽹과리·징 브레이크!)
   const BGM_DARK_OUT = [220.00, 0, 233.08, 0, 220.00, 0, 207.65, 0, 220.00, 0, 261.63, 0, 233.08, 0, 164.81, 0];
   const BGM_BAR_A    = [220.00, 0, 233.08, 261.63, 220.00, 207.65, 233.08, 174.61, 220.00, 0, 293.66, 261.63, 233.08, 207.65, 164.81, 146.83];
@@ -102,6 +106,29 @@ BES.Audio = (function () {
     const idx = bgmStep % 16;
     const sub = idx % 4;
 
+    if (bgmMode === "title") {
+      // 시작화면 고유 메인 테마: 웅장한 범종 여운 + 거문고 저음 + 맑은 대금/가야금 선율
+      lastBeatTime = performance.now();
+      lastBeatKind = (idx === 0) ? "kwang" : "ku";
+      if (idx === 0) {
+        tone(146.83, 1.85, "sine", 0.085, 144, 0, 0.95);
+        tone(293.66, 1.30, "triangle", 0.032, 290, 0.02, 0.85);
+      }
+      if (sub === 0) {
+        const bass = (bar % 2 === 0) ? 73.42 : 110.0;
+        tone(bass, 0.42, "triangle", 0.068, bass * 0.98, 0, 0.45);
+      } else if (sub === 2) {
+        tone(87.31, 0.24, "sine", 0.055, 58, 0, 0.35);
+      }
+      const melT = (bar % 2 === 0) ? BGM_TITLE_A[idx] : BGM_TITLE_B[idx];
+      if (melT > 0) {
+        tone(melT, 0.48, "triangle", 0.052, melT * 1.003, 0, 0.72);
+        tone(melT * 2, 0.28, "sine", 0.018, melT * 2, 0.02, 0.65);
+      }
+      bgmStep++;
+      return;
+    }
+
     lastBeatTime = performance.now();
     lastBeatKind = (sub === 3) ? "kwang" : "ku";
     if (sub === 0) hitKu(bgmMode === "outdoor" ? 0.095 : 0.125, 86);
@@ -150,9 +177,10 @@ BES.Audio = (function () {
   function startBgmTimer() {
     stopBgmTimer();
     const intervalMs =
-      (bgmMode === "fever" || bgmMode === "urgent") ? 185 :
+      (bgmMode === "title") ? 410 :
+      ((bgmMode === "fever" || bgmMode === "urgent") ? 185 :
       (bgmMode === "boss" ? 235 :
-      (bgmMode === "indoor" ? 275 : 330));
+      (bgmMode === "indoor" ? 275 : 330)));
     lastBeatInterval = intervalMs;
     tickBgm();
     bgmTimer = setInterval(tickBgm, intervalMs);
@@ -684,9 +712,32 @@ BES.Audio = (function () {
       BES.Assets.decodeAudio(key, c);
       return false;
     },
+    mirrorDeflect: function () {
+      // 요경(거울) 허상 튕김: 차가운 청동 반사음
+      tone(1480, 0.09, "triangle", 0.095, 1975.5, 0, 0.72);
+      tone(2217.46, 0.15, "sine", 0.065, 1661.22, 0.015, 0.80);
+      noise(0.04, 0.045, 0, 0.35);
+    },
+    allySummon: function () {
+      // 아군 수호령 합류: 맑은 옥빛 영혼 화음
+      tone(523.25, 0.16, "triangle", 0.085, 659.25, 0, 0.80);
+      tone(783.99, 0.24, "sine", 0.085, 1046.5, 0.06, 0.85);
+      tone(1318.5, 0.34, "sine", 0.06, 1310, 0.12, 0.90);
+    },
+    unlock: function () {
+      const c = ensureCtx();
+      if (c && c.state === "suspended") {
+        c.resume().then(function () {
+          if (bgmEnabled && bgmMode !== "off" && !bgmTimer) startBgmTimer();
+        }).catch(function () {});
+      } else if (bgmEnabled && bgmMode !== "off" && !bgmTimer) {
+        startBgmTimer();
+      }
+    },
     setBgmMode: function (mode) {
       if (bgmMode === mode) return;
       bgmMode = mode;
+      bgmStep = 0;
       if (mode === "off" || !bgmEnabled) stopBgmTimer();
       else startBgmTimer();
     }

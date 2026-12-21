@@ -55,6 +55,10 @@ window.BES = window.BES || {};
     clearedStages: 0,
     fastestStage1: null,
     lastConceptId: null,
+    lastBossGimmick: null,
+    chapterMod: null,
+    branchChoices: [],
+    branchPickedIdx: 0,
     timerActive: false,
     timeLeft: C.TIME_LIMIT,
     stageTimeLeft: C.STAGE_TIME_LIMIT,
@@ -93,6 +97,7 @@ window.BES = window.BES || {};
     bindTraps: [],
     debris: [],
     beasts: [],
+    allies: [],
     hostages: [],
     projectiles: [],
     hazards: [],
@@ -300,6 +305,19 @@ window.BES = window.BES || {};
       cnt++;
     }
 
+    // 5) 보스 정화 챕터 분기 배지 (남은 채 표시)
+    if (state.chapterMod && state.chapterMod.remainStages > 0) {
+      const cm = state.chapterMod;
+      const chip = document.createElement("span");
+      chip.className = "synergy-chip";
+      chip.style.borderColor = cm.color;
+      chip.style.color = cm.color;
+      chip.title = "[구역 분기] " + cm.name + " (잔여 " + cm.remainStages + "채): " + cm.shortDesc;
+      chip.textContent = "🧭" + cm.icon + "(" + cm.remainStages + ")";
+      wrap.appendChild(chip);
+      cnt++;
+    }
+
     if (cnt > 0) bar.classList.remove("hidden");
     else bar.classList.add("hidden");
   }
@@ -465,6 +483,7 @@ window.BES = window.BES || {};
   }
 
   function clearCombatArrays() {
+    state.allies = [];
     state.hostages = [];
     state.projectiles = [];
     state.hazards = [];
@@ -588,7 +607,11 @@ window.BES = window.BES || {};
     const stageSpec = C.getStageSpec(state.stageNum, state.partySize, conceptId, state.player.level);
     stageSpec.scoreMult = diffCfg.scoreMult || 1.0;
 
-    state.building = BES.MapBuilder.createIndoorBuilding(stageSpec, diffCfg);
+    state.building = BES.MapBuilder.createIndoorBuilding(stageSpec, diffCfg, {
+      lastBossGimmick: state.lastBossGimmick,
+      chapterMod: state.chapterMod
+    });
+    if (state.building.bossGimmick) state.lastBossGimmick = state.building.bossGimmick;
     BES.AI.buildGrid(state.building);
     state.scene = "indoor";
     state.purifyAnim = 0;
@@ -600,6 +623,9 @@ window.BES = window.BES || {};
       else if (selectedMutator === "soul3") p.soulStones += 3;
       else if (selectedMutator === "glass") { p.spd = Math.round(p.spd * 1.15); p.hp = Math.max(1, Math.round(p.hp * 0.8)); }
       selectedMutator = "none";
+    }
+    if (state.chapterMod && state.chapterMod.id === "tal_rich") {
+      p.talismans += 2;
     }
     p.x = state.building.entrySpawnPos.x;
     p.y = state.building.entrySpawnPos.y;
@@ -659,6 +685,10 @@ window.BES = window.BES || {};
     state.clearedStages = 0;
     state.fastestStage1 = null;
     state.lastConceptId = null;
+    state.lastBossGimmick = null;
+    state.chapterMod = null;
+    state.branchChoices = [];
+    state.branchPickedIdx = 0;
     state.timerActive = false;
     state.timeLeft = C.TIME_LIMIT;
     state.stageTimeLeft = getStageTimeLimit();
@@ -993,6 +1023,43 @@ window.BES = window.BES || {};
   // ---------------------------------------------------------
   // 건물 정화 완료 결과표 + 조기 정화 보상 + 유물/패시브 3택 1
   // ---------------------------------------------------------
+  function generateBranchChoices() {
+    const pool = (C.CHAPTER_MODS || []).slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+    }
+    return pool.slice(0, 2);
+  }
+
+  function renderBranchChoices() {
+    const sec = document.getElementById("chapter-branch-section");
+    const grid = document.getElementById("branch-grid");
+    if (!sec || !grid) return;
+    if (!state.branchChoices || state.branchChoices.length === 0) {
+      sec.classList.add("hidden");
+      return;
+    }
+    sec.classList.remove("hidden");
+    grid.innerHTML = "";
+    const keys = ["A", "B"];
+    state.branchChoices.forEach(function (ch, idx) {
+      const btn = document.createElement("button");
+      btn.className = "branch-card" + (state.branchPickedIdx === idx ? " selected" : "");
+      btn.style.borderColor = state.branchPickedIdx === idx ? "#ffe26a" : ch.color;
+      btn.innerHTML =
+        '<div class="rw-head"><span class="rw-key">[' + keys[idx] + '] 다음 3채 구역 효과</span><span class="rw-icon" style="color:' + ch.color + '">' + ch.icon + '</span></div>' +
+        '<div class="rw-name" style="color:' + ch.color + '">' + ch.name + '</div>' +
+        '<div class="rw-desc">' + ch.shortDesc + '</div>';
+      btn.addEventListener("click", function () {
+        BES.Audio.uiClick();
+        state.branchPickedIdx = idx;
+        renderBranchChoices();
+      });
+      grid.appendChild(btn);
+    });
+  }
+
   function renderRewardChoices() {
     const grid = document.getElementById("reward-grid");
     if (!grid) return;
@@ -1096,9 +1163,20 @@ window.BES = window.BES || {};
       state.stats.stageScore += extra;
       state.stats.totalScore += extra;
     }
+    if (state.chapterMod && state.chapterMod.remainStages > 0) {
+      state.chapterMod.remainStages -= 1;
+      if (state.chapterMod.remainStages <= 0) state.chapterMod = null;
+    }
     state.rewardRerollUsed = false;
     state.rewardChoices = BES.Systems.generateRewardChoices(state);
     state.rewardPickedIdx = 0;
+    if (b && b.bossGimmick && (!state.isMulti || BES.Net.isHost())) {
+      state.branchChoices = generateBranchChoices();
+      state.branchPickedIdx = 0;
+    } else {
+      state.branchChoices = [];
+      state.branchPickedIdx = 0;
+    }
 
     if (state.isMulti) {
       state.multiWaitingShop = false;
@@ -1120,6 +1198,7 @@ window.BES = window.BES || {};
       "  |  남은 체력 " + Math.ceil(state.player.hp) + "/" + state.player.maxHp + " 그대로 계승 (다음 채 입장 " + state.player.level + "단 기준)";
     document.getElementById("btn-briefing-next").textContent = "선택 전리품 획득 & 제 " + (b.stageNum + 1) + " 채 즉시 돌입 [엔터]";
     renderRewardChoices();
+    renderBranchChoices();
     modalBriefing.classList.remove("hidden");
   }
 
@@ -1134,6 +1213,15 @@ window.BES = window.BES || {};
     }
     BES.Audio.uiClick();
     applySelectedReward();
+    if (state.branchChoices && state.branchChoices.length > 0) {
+      const picked = state.branchChoices[state.branchPickedIdx >= 0 ? state.branchPickedIdx : 0];
+      if (picked) {
+        state.chapterMod = Object.assign({}, picked, { remainStages: 3 });
+        showToast("🧭 다음 3채 구역 분기 확정: [" + picked.name + "]!");
+      }
+      state.branchChoices = [];
+      renderLoadoutAndHiddenChips();
+    }
     modalBriefing.classList.add("hidden");
     if (state.isMulti) {
       advanceMultiNextStage();
@@ -2139,6 +2227,10 @@ window.BES = window.BES || {};
             }
             return true;
           }
+          if (state.branchChoices && state.branchChoices.length >= 2) {
+            if (e.code === "KeyA") { BES.Audio.uiClick(); state.branchPickedIdx = 0; renderBranchChoices(); return true; }
+            if (e.code === "KeyB") { BES.Audio.uiClick(); state.branchPickedIdx = 1; renderBranchChoices(); return true; }
+          }
           if (e.code === "KeyR") { rerollRewards(); return true; }
           if (e.code === "Enter") { advanceNextStage(); return true; }
         }
@@ -2271,6 +2363,10 @@ window.BES = window.BES || {};
     state.clearedStages = 0;
     state.fastestStage1 = null;
     state.lastConceptId = null;
+    state.lastBossGimmick = null;
+    state.chapterMod = null;
+    state.branchChoices = [];
+    state.branchPickedIdx = 0;
     state.timerActive = true;
     state.timeLeft = C.TIME_LIMIT;
     state.stageTimeLeft = getStageTimeLimit();
@@ -2357,7 +2453,11 @@ window.BES = window.BES || {};
     const stageSpec = C.getStageSpec(stageNum, state.partySize, conceptId, avgLv);
     stageSpec.scoreMult = diffCfg.scoreMult || 1.0;
 
-    state.building = BES.MapBuilder.createIndoorBuilding(stageSpec, diffCfg);
+    state.building = BES.MapBuilder.createIndoorBuilding(stageSpec, diffCfg, {
+      lastBossGimmick: state.lastBossGimmick,
+      chapterMod: state.chapterMod
+    });
+    if (state.building.bossGimmick) state.lastBossGimmick = state.building.bossGimmick;
     BES.AI.buildGrid(state.building);
     state.scene = "indoor";
     state.purifyAnim = 0;
@@ -2368,6 +2468,7 @@ window.BES = window.BES || {};
     for (let i = 0; i < state.players.length; i++) {
       const pl = state.players[i];
       const offX = (i - (state.players.length - 1) / 2) * 38;
+      if (state.chapterMod && state.chapterMod.id === "tal_rich") pl.talismans += 2;
       pl.x = sp.x + offX;
       pl.y = sp.y;
       pl.invulnTimer = 1.6;
@@ -2465,8 +2566,23 @@ window.BES = window.BES || {};
         eyeTimer: Math.round((b.eyeTimer || 0) * 10) / 10,
         remainingPool: b.remainingPool, maxConcurrent: b.maxConcurrent,
         slainKarmaCount: b.slainKarmaCount || 0,
+        bossGimmick: b.bossGimmick || null,
         coreTelegraph: Math.round((b.coreTelegraph || 0) * 100) / 100,
         coreNextPos: b.coreNextPos ? { x: Math.round(b.coreNextPos.x), y: Math.round(b.coreNextPos.y) } : null,
+        mirrorShield: b.mirrorShield ? {
+          side: b.mirrorShield.side,
+          cx: Math.round(b.mirrorShield.cx), cy: Math.round(b.mirrorShield.cy),
+          x: Math.round(b.mirrorShield.x), y: Math.round(b.mirrorShield.y),
+          w: b.mirrorShield.w, h: b.mirrorShield.h,
+          hitFlash: Math.round((b.mirrorShield.hitFlash || 0) * 100) / 100
+        } : null,
+        pillars: (b.pillars || []).map(function (pl) {
+          return {
+            x: Math.round(pl.x), y: Math.round(pl.y), w: pl.w, h: pl.h,
+            seal: !!pl.sealPillar, hp: Math.ceil(pl.sealHp || 0), maxHp: pl.sealMaxHp || 1,
+            broken: !!pl.sealBroken, hitFlash: Math.round((pl.hitFlash || 0) * 100) / 100
+          };
+        }),
         bell: b.bell ? {
           x: Math.round(b.bell.x), y: Math.round(b.bell.y), r: b.bell.r || 22,
           rung: !!b.bell.rung,
@@ -2487,6 +2603,15 @@ window.BES = window.BES || {};
           return { x: Math.round(cl.x), y: Math.round(cl.y), w: cl.w, h: cl.h, cx: Math.round(cl.cx), cy: Math.round(cl.cy), alive: !!cl.alive };
         })
       } : null,
+      chapterMod: state.chapterMod ? { id: state.chapterMod.id, name: state.chapterMod.name, icon: state.chapterMod.icon, color: state.chapterMod.color, shortDesc: state.chapterMod.shortDesc, remainStages: state.chapterMod.remainStages } : null,
+      allies: (state.allies || []).map(function (al) {
+        return {
+          id: al.id, typeId: al.typeId, x: Math.round(al.x), y: Math.round(al.y),
+          hp: Math.ceil(al.hp), maxHp: al.maxHp,
+          life: Math.round(al.life * 10) / 10, maxLife: al.maxLife,
+          scale: al.scale || 1, hurtFlash: Math.round((al.hurtFlash || 0) * 100) / 100
+        };
+      }),
       beasts: (state.beasts || []).map(function (bs) {
         return { id: bs.id, x: Math.round(bs.x), y: Math.round(bs.y), procGlow: Math.round((bs.procGlow || 0) * 100) / 100 };
       }),
@@ -2612,8 +2737,20 @@ window.BES = window.BES || {};
       b.eyeTimer = sn.b.eyeTimer || 0;
       b.remainingPool = sn.b.remainingPool;
       b.slainKarmaCount = sn.b.slainKarmaCount;
+      b.bossGimmick = sn.b.bossGimmick || null;
       b.coreTelegraph = sn.b.coreTelegraph || 0;
       b.coreNextPos = sn.b.coreNextPos || null;
+      b.mirrorShield = sn.b.mirrorShield || null;
+      if (sn.b.pillars && sn.b.pillars.length > 0) {
+        b.pillars = sn.b.pillars.map(function (pl, idx) {
+          return {
+            kind: "pillar", label: "내부 기둥 " + (idx + 1),
+            x: pl.x, y: pl.y, w: pl.w, h: pl.h,
+            sealPillar: !!pl.seal, sealHp: pl.hp, sealMaxHp: pl.maxHp, sealBroken: !!pl.broken,
+            hitFlash: pl.hitFlash || 0, dmgTaken: 0, poisonCd: 5
+          };
+        });
+      }
 
       // 랜덤 실내 오브젝트 좌표·상태를 방장 기준으로 완전 동기화
       b.bell = sn.b.bell ? {
@@ -2633,30 +2770,33 @@ window.BES = window.BES || {};
           return { x: ch.x, y: ch.y, r: ch.r || 18, opened: !!ch.opened, openAnim: 0, risky: !!ch.risky };
         });
       }
-      if (b.pillars) {
-        for (let pi = 0; pi < b.pillars.length; pi++) b.pillars[pi].hitFlash = 0;
-        if (sn.b.sealPillars) {
-          for (let si = 0; si < sn.b.sealPillars.length; si++) {
-            const sp = sn.b.sealPillars[si];
-            const pl = b.pillars[sp.idx];
-            if (pl) {
-              if (sp.seal) {
-                pl.sealPillar = true;
-                pl.sealHp = sp.hp;
-                pl.sealMaxHp = sp.maxHp;
-                pl.sealBroken = !!sp.broken;
-              }
-              pl.hitFlash = sp.hitFlash || 0;
-            }
-          }
-        }
-      }
+
       if (sn.b.mirrorClones) {
         b.mirrorClones = sn.b.mirrorClones.map(function (cl) {
           return { kind: "mirror_clone", x: cl.x, y: cl.y, w: cl.w, h: cl.h, cx: cl.cx, cy: cl.cy, alive: !!cl.alive, hitFlash: 0 };
         });
       }
     }
+    const prevCmId = state.chapterMod ? (state.chapterMod.id + "_" + state.chapterMod.remainStages) : "";
+    const nextCmId = sn.chapterMod ? (sn.chapterMod.id + "_" + sn.chapterMod.remainStages) : "";
+    state.chapterMod = sn.chapterMod || null;
+    if (prevCmId !== nextCmId) renderLoadoutAndHiddenChips();
+
+    const prevAllyMap = {};
+    for (let ai = 0; ai < state.allies.length; ai++) prevAllyMap[state.allies[ai].id] = state.allies[ai];
+    state.allies = (sn.allies || []).map(function (al) {
+      const old = prevAllyMap[al.id];
+      al.r = 14; al.tx = al.x; al.ty = al.y;
+      if (old && Math.hypot(al.x - old.x, al.y - old.y) < 160) {
+        al.x = old.x; al.y = old.y;
+        al.bobPhase = old.bobPhase || 0;
+        al.animTime = old.animTime || 0;
+      } else {
+        al.bobPhase = elapsedTotal * 6;
+        al.animTime = elapsedTotal * 7;
+      }
+      return al;
+    });
     if (sn.beasts) {
       state.beasts = sn.beasts.map(function (bs, idx) {
         return { id: bs.id, x: bs.x, y: bs.y, bob: elapsedTotal * 3 + idx * 1.7, procGlow: bs.procGlow || 0 };
@@ -3095,6 +3235,15 @@ window.BES = window.BES || {};
       h.bobPhase = (h.bobPhase || 0) + dt * 5;
       h.animTime = (h.animTime || 0) + dt * 7;
     }
+    for (let i = 0; i < state.allies.length; i++) {
+      const al = state.allies[i];
+      if (typeof al.tx === "number") {
+        al.x += (al.tx - al.x) * Math.min(1, dt * 16);
+        al.y += (al.ty - al.y) * Math.min(1, dt * 16);
+      }
+      al.bobPhase = (al.bobPhase || 0) + dt * 6;
+      al.animTime = (al.animTime || 0) + dt * 7;
+    }
     for (let i = 0; i < state.projectiles.length; i++) {
       const pr = state.projectiles[i];
       pr.x += (pr.vx || 0) * dt;
@@ -3217,7 +3366,7 @@ window.BES = window.BES || {};
         if (state.mode === "paused" || state.mode === "briefing") {
           BES.Input.pollMenuGamepad(state.mode);
         }
-        BES.Audio.setBgmMode("off");
+        BES.Audio.setBgmMode(state.mode === "title" ? "title" : "off");
       }
 
       BES.Render.drawAll(ctx, state, elapsedTotal);
@@ -3289,6 +3438,16 @@ window.BES = window.BES || {};
   } catch (_) {
     showOpening(0);
   }
+  // 브라우저 자동재생 제한 대응: 최초 클릭/터치/키 입력 시 타이틀 BGM 즉시 개시
+  const unlockFirstAudio = function () {
+    if (BES.Audio && BES.Audio.unlock) BES.Audio.unlock();
+    if (state.mode === "title") BES.Audio.setBgmMode("title");
+    window.removeEventListener("pointerdown", unlockFirstAudio);
+    window.removeEventListener("keydown", unlockFirstAudio);
+  };
+  window.addEventListener("pointerdown", unlockFirstAudio, { passive: true });
+  window.addEventListener("keydown", unlockFirstAudio);
+
   updateViewportScale();
   requestAnimationFrame(tick);
 })();

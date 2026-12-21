@@ -423,6 +423,106 @@ BES.Render = (function () {
     g.fillText(label, c.cx, c.y - 12);
   }
 
+  // v2.7.1 일반 채 1면 청동 요경(거울 방패 — 타격 시 허상!)
+  function drawMirrorShield(g, b, time) {
+    if (!b || !b.mirrorShield) return;
+    const ms = b.mirrorShield;
+    const flash = (ms.hitFlash || 0) > 0;
+    const pulse = 0.72 + Math.sin(time * 6.5) * 0.18;
+    g.save();
+    // 외곽 청록·은빛 반사 오라
+    const rg = g.createRadialGradient(ms.cx, ms.cy, 6, ms.cx, ms.cy, 54);
+    rg.addColorStop(0, flash ? "rgba(255, 255, 255, 0.85)" : ("rgba(155, 232, 255, " + (0.34 * pulse) + ")"));
+    rg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    g.fillStyle = rg;
+    g.beginPath(); g.arc(ms.cx, ms.cy, 54, 0, Math.PI * 2); g.fill();
+
+    // 청동 금테 + 은빛 거울 본체
+    g.fillStyle = flash ? "#ffffff" : "#4b3822";
+    g.fillRect(ms.x - 2, ms.y - 2, ms.w + 4, ms.h + 4);
+    g.fillStyle = flash ? "#ffffff" : "#8ae8ff";
+    g.fillRect(ms.x, ms.y, ms.w, ms.h);
+    g.fillStyle = "rgba(255, 255, 255, 0.72)";
+    if (ms.w > ms.h) {
+      g.fillRect(ms.x + 8, ms.y + 3, ms.w - 16, 4);
+    } else {
+      g.fillRect(ms.x + 3, ms.y + 8, 4, ms.h - 16);
+    }
+    g.strokeStyle = "#f0c259";
+    g.lineWidth = 2;
+    g.strokeRect(ms.x - 1, ms.y - 1, ms.w + 2, ms.h + 2);
+
+    // 라벨
+    g.font = "900 10.5px 'Malgun Gothic', sans-serif";
+    g.textAlign = "center";
+    g.strokeStyle = "#0a0810";
+    g.lineWidth = 3;
+    const lx = ms.cx;
+    const ly = ms.side === "S" ? (ms.y + ms.h + 13) : (ms.y - 6);
+    g.strokeText("🪞 요경(허상)", lx, ly);
+    g.fillStyle = flash ? "#ffffff" : "#c7f2ff";
+    g.fillText("🪞 요경(허상)", lx, ly);
+    g.restore();
+  }
+
+  // v2.7.1 성불 전환 아군 수호령 (옥빛 오라 · 머리 위 🛡 수호령 · 체력/지속 바)
+  function drawAllyOne(g, al, time) {
+    const bob = Math.sin(al.bobPhase || 0) * 3.0;
+    const sc = al.scale || 1.0;
+    g.save();
+    // 어그로 범위 은은한 옥빛 점선 링
+    g.strokeStyle = "rgba(124, 242, 200, 0.34)";
+    g.lineWidth = 1.6;
+    g.setLineDash([5, 5]);
+    g.beginPath(); g.arc(al.x, al.y + 6, 32 + Math.sin(time * 5) * 3, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+
+    // 발밑 옥빛 영혼 후광
+    const ag = g.createRadialGradient(al.x, al.y, 4, al.x, al.y, 30);
+    ag.addColorStop(0, "rgba(124, 242, 200, 0.58)");
+    ag.addColorStop(1, "rgba(0, 0, 0, 0)");
+    g.fillStyle = ag;
+    g.beginPath(); g.arc(al.x, al.y, 30, 0, Math.PI * 2); g.fill();
+
+    // 본체 스프라이트 (반투명 청록 영혼화)
+    const hKey = "hostage_" + (al.typeId || "melee1") + "_f";
+    const hFrame = Math.floor(al.animTime || 0) % 4;
+    const hdSz = Math.round(46 * sc);
+    g.save();
+    g.globalAlpha = 0.86;
+    g.translate(al.x, al.y + 12 * sc);
+    if (BES.Assets && BES.Assets.getSheet(hKey)) {
+      BES.Assets.drawSheetFrame(g, hKey, hFrame, -hdSz / 2, -hdSz + 10 + bob * 0.5, hdSz, hdSz);
+      g.globalCompositeOperation = "lighter";
+      g.globalAlpha = al.hurtFlash > 0 ? 0.85 : 0.42;
+      BES.Assets.drawSheetFrame(g, hKey, hFrame, -hdSz / 2, -hdSz + 10 + bob * 0.5, hdSz, hdSz);
+    } else {
+      const sp = BES.Sprites.getHostageSprite(al.typeId || "melee1", false);
+      g.drawImage(sp, -18, -26 + bob, 36, 36);
+    }
+    g.restore();
+
+    // 머리 위 체력바 + 지속시간바 + 🛡 수호령 배지 (적 인질과 명확히 구분!)
+    const bw = 34;
+    const bx = al.x - bw / 2;
+    const by = al.y - 26 * sc;
+    g.fillStyle = "rgba(8, 14, 18, 0.86)";
+    g.fillRect(bx - 1, by - 1, bw + 2, 7);
+    g.fillStyle = "#59d99b";
+    g.fillRect(bx, by, bw * Math.max(0, (al.hp || 0) / Math.max(1, al.maxHp || 100)), 3.5);
+    g.fillStyle = "#ffe26a";
+    g.fillRect(bx, by + 4, bw * Math.max(0, (al.life || 0) / Math.max(0.1, al.maxLife || 11)), 2);
+
+    g.font = "900 10.5px 'Malgun Gothic', sans-serif";
+    g.textAlign = "center";
+    g.strokeStyle = "#061614";
+    g.lineWidth = 3.2;
+    g.strokeText("🛡 수호령", al.x, by - 4);
+    g.fillStyle = "#7cf2c8";
+    g.fillText("🛡 수호령", al.x, by - 4);
+    g.restore();
+  }
+
   function drawMirrorClone(g, cl, time) {
     if (!cl || !cl.alive) return;
     const jit = Math.sin(time * 28 + cl.cx) * 1.2;
@@ -2506,6 +2606,9 @@ BES.Render = (function () {
       drawList.push({ y: pl.y + pl.h, fn: function () { drawPillar(ctx, pl, state.player, b.conceptId, b.decor); } });
     }
     drawList.push({ y: b.core.y + b.core.h, fn: function () { drawCore(ctx, b, state, time); } });
+    if (b.mirrorShield) {
+      drawList.push({ y: b.mirrorShield.y + b.mirrorShield.h + 2, fn: function () { drawMirrorShield(ctx, b, time); } });
+    }
     if (b.mirrorClones) {
       for (let i = 0; i < b.mirrorClones.length; i++) {
         const cl = b.mirrorClones[i];
@@ -2525,6 +2628,12 @@ BES.Render = (function () {
     for (let i = 0; i < state.hostages.length; i++) {
       const h = state.hostages[i];
       drawList.push({ y: h.y + 15 * h.scale, fn: function () { drawHostageOne(ctx, h, state.player); } });
+    }
+    if (state.allies && state.allies.length > 0) {
+      for (let i = 0; i < state.allies.length; i++) {
+        const al = state.allies[i];
+        drawList.push({ y: al.y + 15 * (al.scale || 1), fn: function () { drawAllyOne(ctx, al, time); } });
+      }
     }
     if (b.chests) {
       for (let i = 0; i < b.chests.length; i++) {

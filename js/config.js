@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.7.0",
+  VERSION: "v2.7.1",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
   "version": "2.4",
@@ -770,6 +770,44 @@ BES.CONFIG = {
     { name: "검은 기와 누각",   decor: "screen" },
     { name: "구천의 대악령전",  decor: "altar" },
     { name: "천년 묵은 폐종각", decor: "bell" }
+  ],
+
+  BOSS_GIMMICKS: ["seal_pillars", "moving_core", "mirror_room"],
+
+  // v2.7.1 보스 정화 후 다음 3채 구역 분기 (2택 1)
+  CHAPTER_MODS: [
+    {
+      id: "tal_rich",
+      name: "부적의 기운",
+      icon: "符",
+      color: "#ffe26a",
+      shortDesc: "부적 드랍 +12% · 채당 시작 부적 +2장 (인질 이속 +6%)",
+      desc: "다음 3채 동안 성불부적 드랍률이 크게 오르고 매 채 입장 시 부적 2장을 추가로 얻습니다. 대신 인질이 6% 빨라집니다."
+    },
+    {
+      id: "soul_rush",
+      name: "영혼의 맥",
+      icon: "石",
+      color: "#67d6ff",
+      shortDesc: "영혼석 드랍 +1개 · 경험치 +25% (건물 체력 +10%)",
+      desc: "다음 3채 동안 성불 시 영혼석을 1개 더 얻고 경험치가 25% 증가합니다. 대신 건물 체력이 10% 높아집니다."
+    },
+    {
+      id: "ally_grace",
+      name: "수호령의 축복",
+      icon: "靈",
+      color: "#7cf2c8",
+      shortDesc: "아군 수호령 전환율 2배(36%) · 지속 +4초",
+      desc: "다음 3채 동안 인질 성불 시 아군 수호령으로 합류할 확률이 36%로 2배가 되며 15초간 어그로를 끌어줍니다."
+    },
+    {
+      id: "blood_hunt",
+      name: "파마의 사냥터",
+      icon: "破",
+      color: "#ff7a52",
+      shortDesc: "공적 ×1.35 · 치명타율 +12% (강화 인질 출현 +8%)",
+      desc: "다음 3채 동안 강화 인질이 더 자주 등장하지만 치명타율이 12% 오르고 획득 공적이 1.35배가 됩니다."
+    }
   ],
 
   // 무한 채(제 N 채) 동적 생성기

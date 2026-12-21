@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>성불시켜드립니다 v2.7 — PC·모바일 크로스플레이 에디션</title>
+  <title>성불시켜드립니다 v2.7.1 — PC·모바일 크로스플레이 에디션</title>
   <meta name="theme-color" content="#07080d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="css/style.css?v=2.7.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.7.1" />
 </head>
 <body>
   <div id="viewport">
@@ -277,7 +277,7 @@
       <section id="screen-title" class="overlay-screen">
         <div class="title-layout">
           <div class="title-left">
-            <div class="title-emblem">근대 동양 퇴마 활극 · v2.7 PC/모바일 공용 PWA · 인터넷 P2P/LAN 멀티 · 게임패드 완벽 지원</div>
+            <div class="title-emblem">근대 동양 퇴마 활극 · v2.7.1 PC/모바일 공용 PWA · 인터넷 P2P/LAN 멀티 · 게임패드 완벽 지원</div>
             <h1 class="game-logo">성불시켜드립니다</h1>
             <p class="game-sub">
               노지에 서 있는 저주받은 악령 건물로 직접 걸어 들어가,<br />
@@ -378,15 +378,19 @@
                 </div>
               </div>
 
-              <div class="start-actions">
-                <button id="btn-start-game" class="primary-start-btn">노지로 출정 개시</button>
-                <button id="btn-open-lobby" class="sub-action-btn multi-btn">🌐 멀티 (2~5인)</button>
-                <button id="btn-pwa-install" class="sub-action-btn pwa-btn hidden" title="홈 화면에 앱으로 설치">📲 앱 설치</button>
-                <button id="btn-open-codex" class="sub-action-btn">📜 도감</button>
-                <button id="btn-open-hof" class="sub-action-btn">🏆 랭킹</button>
-                <button id="btn-open-settings" class="sub-action-btn">⚙ 설정</button>
-                <button id="btn-open-guide" class="sub-action-btn">📖 가이드</button>
-                <button id="btn-title-fullscreen" class="sub-action-btn" title="전체화면">⛶</button>
+              <div class="start-actions-wrap">
+                <div class="start-actions-primary">
+                  <button id="btn-start-game" class="primary-start-btn">노지로 출정 개시</button>
+                  <button id="btn-open-lobby" class="sub-action-btn multi-btn">🌐 멀티 (2~5인)</button>
+                  <button id="btn-pwa-install" class="sub-action-btn pwa-btn hidden" title="홈 화면에 앱으로 설치">📲 앱 설치</button>
+                </div>
+                <div class="start-actions-sub">
+                  <button id="btn-open-codex" class="sub-action-btn">📜 도감</button>
+                  <button id="btn-open-hof" class="sub-action-btn">🏆 랭킹</button>
+                  <button id="btn-open-settings" class="sub-action-btn">⚙ 설정</button>
+                  <button id="btn-open-guide" class="sub-action-btn">📖 가이드</button>
+                  <button id="btn-title-fullscreen" class="sub-action-btn" title="전체화면">⛶ 전체화면</button>
+                </div>
               </div>
             </div>
           </div>
@@ -455,6 +459,13 @@
               </div>
             </div>
             <div id="reward-grid" class="reward-grid"></div>
+          </div>
+          <div id="chapter-branch-section" class="branch-section hidden">
+            <div class="reward-title">
+              <span>🧭 보스 정화 분기 — 다음 3채 구역 선택 (2택 1)</span>
+              <span class="muted">클릭 또는 [A][B]</span>
+            </div>
+            <div id="branch-grid" class="branch-grid"></div>
           </div>
           <div class="modal-footer">
             <button id="btn-briefing-home" class="sub-action-btn">시작화면</button>
@@ -677,20 +688,20 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <script src="js/error_logger.js?v=2.7.0"></script>
-  <script src="js/config.js?v=2.7.0"></script>
-  <script src="js/assets.js?v=2.7.0"></script>
-  <script src="js/systems.js?v=2.7.0"></script>
-  <script src="js/audio.js?v=2.7.0"></script>
-  <script src="js/camera.js?v=2.7.0"></script>
-  <script src="js/map_builder.js?v=2.7.0"></script>
-  <script src="js/ai.js?v=2.7.0"></script>
-  <script src="js/sprites.js?v=2.7.0"></script>
-  <script src="js/entities.js?v=2.7.0"></script>
-  <script src="js/render.js?v=2.7.0"></script>
-  <script src="js/input.js?v=2.7.0"></script>
-  <script src="js/net.js?v=2.7.0"></script>
-  <script src="js/main.js?v=2.7.0"></script>
+  <script src="js/error_logger.js?v=2.7.1"></script>
+  <script src="js/config.js?v=2.7.1"></script>
+  <script src="js/assets.js?v=2.7.1"></script>
+  <script src="js/systems.js?v=2.7.1"></script>
+  <script src="js/audio.js?v=2.7.1"></script>
+  <script src="js/camera.js?v=2.7.1"></script>
+  <script src="js/map_builder.js?v=2.7.1"></script>
+  <script src="js/ai.js?v=2.7.1"></script>
+  <script src="js/sprites.js?v=2.7.1"></script>
+  <script src="js/entities.js?v=2.7.1"></script>
+  <script src="js/render.js?v=2.7.1"></script>
+  <script src="js/input.js?v=2.7.1"></script>
+  <script src="js/net.js?v=2.7.1"></script>
+  <script src="js/main.js?v=2.7.1"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       window.addEventListener("load", function () {

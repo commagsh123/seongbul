@@ -3102,3 +3102,73 @@ html, body {
   text-align: left;
   margin-bottom: 8px;
 }
+
+/* v2.7.1 시작화면 버튼 2단 깔끔 정렬 (세로 눌림 원천 차단) & 보스 2택 1 분기 카드 */
+.start-actions-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+.start-actions-primary {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.start-actions-primary .primary-start-btn {
+  flex: 1.4;
+  white-space: nowrap;
+  min-width: 170px;
+}
+.start-actions-primary .sub-action-btn {
+  flex: 0.85;
+  white-space: nowrap;
+  padding: 10px 12px;
+}
+.start-actions-sub {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.start-actions-sub .sub-action-btn {
+  padding: 7px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.branch-section {
+  margin-bottom: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(240, 194, 89, 0.35);
+}
+.branch-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.branch-card {
+  background: rgba(20, 18, 34, 0.94);
+  border: 2px solid #594c6b;
+  border-radius: 5px;
+  padding: 8px 11px;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: transform 0.1s, box-shadow 0.12s, background 0.12s;
+}
+.branch-card:hover {
+  transform: translateY(-2px);
+  background: rgba(34, 30, 52, 0.96);
+}
+.branch-card.selected {
+  background: rgba(58, 44, 24, 0.68);
+  box-shadow: 0 0 12px rgba(255, 226, 106, 0.42), inset 0 0 0 1px #ffe26a;
+}
+.briefing-modal {
+  max-height: 704px;
+  overflow-y: auto;
+}

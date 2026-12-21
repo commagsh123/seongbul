@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-성불시켜드립니다 v2.7.0 — 단독 실행(.exe) Windows WebView2 런처 (LAN 멀티 서버 내장)
+성불시켜드립니다 v2.7.1 — 단독 실행(.exe) Windows WebView2 런처 (LAN 멀티 서버 내장)
 - 브라우저나 검은 콘솔 창 없이 독립 게임 창으로 실행됩니다.
 - 내장 LAN HTTP + WebSocket 서버(기본 8765 포트)가 자동 구동되므로,
   별도의 멀티실행.bat 없이도 게임 내 [🌐 LAN 멀티 (2~5인)] 메뉴로 바로 방을 열 수 있습니다.
@@ -36,9 +36,9 @@ def main():
         ports=(8765, 8766, 8767, 0),
     )
 
-    url = f"http://127.0.0.1:{actual_port}/index.html?v=2.7.0"
+    url = f"http://127.0.0.1:{actual_port}/index.html?v=2.7.1"
     webview.create_window(
-        title="성불시켜드립니다 v2.7.0",
+        title="성불시켜드립니다 v2.7.1",
         url=url,
         width=1300,
         height=765,
