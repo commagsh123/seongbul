@@ -3691,7 +3691,24 @@ BES.Entities = (function () {
       p.lastSeenY = p.y;
     }
 
-    if (input.hasAimAngle) {
+    if (p._autoAimLockTimer > 0) p._autoAimLockTimer = Math.max(0, p._autoAimLockTimer - dt);
+    const manualDragLocal = !!(input.attackAiming && (input.attackAimPower || 0) >= 0.25);
+    const swingingLocal = (p.swingVisual > 0 || p.thrustVisual > 0 || p.beadPunchVisual > 0 || p.moktakVisual > 0);
+    let autoLockedLocal = false;
+    if (state.isMobileMode && !manualDragLocal && (input.attackHeld || swingingLocal || p._autoAimLockTimer > 0)) {
+      const liveTgtLocal = computeMobileAutoAim(state, p);
+      if (liveTgtLocal) {
+        p.aimAngle = liveTgtLocal.angle;
+        p._autoAimAngle = liveTgtLocal.angle;
+        p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+        autoLockedLocal = true;
+      } else if ((swingingLocal || p._autoAimLockTimer > 0) && typeof p._autoAimAngle === "number") {
+        p.aimAngle = p._autoAimAngle;
+        p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+        autoLockedLocal = true;
+      }
+    }
+    if (!autoLockedLocal && input.hasAimAngle) {
       p.aimAngle = input.aimAngle;
       p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
     }

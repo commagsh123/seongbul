@@ -1,6 +1,6 @@
 {
-  "version": "2.8.7",
-  "note": "성불시켜드립니다 v2.8.7 모바일 오토 에임 공격 모션 각도 고정 · 부적 320px 사거리 및 시야선 보정",
+  "version": "2.8.8",
+  "note": "성불시켜드립니다 v2.8.8 싱글(로컬) 플레이어 모바일 오토 에임 무기 애니메이션 각도 고정 핫픽스",
   "images": {
     "equip_spear": "assets/sprites/equip_spear.png",
     "equip_shotgun": "assets/sprites/equip_shotgun.png",
