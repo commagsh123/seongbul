@@ -194,21 +194,28 @@ BES.Entities = (function () {
     return !!(p && p.equip && p.equip.shieldLevel >= 5);
   }
 
-  // v2.8.4 모바일 모드: 부적 우선순위 스마트 타겟팅 (복주머니 -> 황금 인질 -> 거대 원혼 -> 일반 인질 · 의태 귀신 제외!)
+  // v2.8.7 모바일 모드: 부적 스마트 타겟팅 (320px 이내 우선순위 + 시야선 LOS 우선 · 의태 귀신 제외!)
   function pickSmartTalismanTarget(state, p) {
     if (!state || !p || !state.hostages || state.hostages.length === 0) return null;
-    let bestH = null, bestPri = 99, bestD = Infinity;
+    const b = state.building;
+    const hasAI = !!(BES.AI && BES.AI.hasLineOfSight && b);
+    let bestH = null, bestScore = Infinity;
     for (let i = 0; i < state.hostages.length; i++) {
       const h = state.hostages[i];
       if (!h || h.isMimic) continue;
-      let pri = 4;
-      if (h.role === "lucky") pri = 1;
-      else if (h.isMissionGolden) pri = 2;
-      else if (h.isMergedGiant) pri = 3;
       const d = dist(p.x, p.y, h.x, h.y);
-      if (pri < bestPri || (pri === bestPri && d < bestD)) {
-        bestPri = pri;
-        bestD = d;
+      const los = hasAI ? BES.AI.hasLineOfSight(b, p.x, p.y, h.x, h.y) : true;
+      // 320px 이내에서만 특수 우선순위 적용 (맵 반대편 먼 적 오조준 방지)
+      let pri = 4;
+      if (d <= 320) {
+        if (h.role === "lucky") pri = 1;
+        else if (h.isMissionGolden) pri = 2;
+        else if (h.isMergedGiant) pri = 3;
+      }
+      // 시야선 확보(0) > 장애물 가림(10000), 그 안에서 우선순위(pri*1000) + 거리(d)
+      const score = (los ? 0 : 10000) + pri * 1000 + d;
+      if (score < bestScore) {
+        bestScore = score;
         bestH = h;
       }
     }
@@ -2126,6 +2133,8 @@ BES.Entities = (function () {
       const autoTgt = computeMobileAutoAim(state, p);
       if (autoTgt) {
         p.aimAngle = autoTgt.angle;
+        p._autoAimAngle = autoTgt.angle;
+        p._autoAimLockTimer = 0.24;
         p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
       }
     }
@@ -4896,7 +4905,24 @@ BES.Entities = (function () {
         pl.isFocused = pl.focusTimer >= 0.40;
       }
       if (pl.stealthTimer <= 0) { pl.lastSeenX = pl.x; pl.lastSeenY = pl.y; }
-      if (inp.hasAimAngle) {
+      if (pl._autoAimLockTimer > 0) pl._autoAimLockTimer = Math.max(0, pl._autoAimLockTimer - dt);
+      const manualDragNow = !!(inp.attackAiming && (inp.attackAimPower || 0) >= 0.25);
+      const swingingNow = (pl.swingVisual > 0 || pl.thrustVisual > 0 || pl.beadPunchVisual > 0 || pl.moktakVisual > 0);
+      let autoLockedAim = false;
+      if (state.isMobileMode && !manualDragNow && (inp.attackHeld || swingingNow || pl._autoAimLockTimer > 0)) {
+        const liveTgt = computeMobileAutoAim(state, pl);
+        if (liveTgt) {
+          pl.aimAngle = liveTgt.angle;
+          pl._autoAimAngle = liveTgt.angle;
+          pl.facing = Math.cos(pl.aimAngle) >= 0 ? 1 : -1;
+          autoLockedAim = true;
+        } else if ((swingingNow || pl._autoAimLockTimer > 0) && typeof pl._autoAimAngle === "number") {
+          pl.aimAngle = pl._autoAimAngle;
+          pl.facing = Math.cos(pl.aimAngle) >= 0 ? 1 : -1;
+          autoLockedAim = true;
+        }
+      }
+      if (!autoLockedAim && inp.hasAimAngle) {
         pl.aimAngle = inp.aimAngle;
         pl.facing = Math.cos(pl.aimAngle) >= 0 ? 1 : -1;
       }

@@ -1,6 +1,6 @@
 {
-  "version": "2.8.6",
-  "note": "성불시켜드립니다 v2.8.6 모바일 공격·부적 드래그 기준점(최초 터치 지점) 및 22px 데드존 핫픽스",
+  "version": "2.8.7",
+  "note": "성불시켜드립니다 v2.8.7 모바일 오토 에임 공격 모션 각도 고정 · 부적 320px 사거리 및 시야선 보정",
   "images": {
     "equip_spear": "assets/sprites/equip_spear.png",
     "equip_shotgun": "assets/sprites/equip_shotgun.png",
