@@ -3788,3 +3788,195 @@ html, body {
   color: #fff9db;
   box-shadow: 0 0 14px rgba(255, 226, 106, 0.35);
 }
+
+
+/* =========================================================
+   v2.8.4 모바일 전용 모드 토글 & 대형 가상패드 추가 확대
+   ========================================================= */
+.mobile-mode-btn {
+  margin-top: 6px;
+  border-color: rgba(103, 214, 255, 0.45);
+}
+.mobile-mode-btn.active {
+  border-color: #67d6ff;
+  background: linear-gradient(135deg, rgba(22, 68, 96, 0.88), rgba(24, 48, 72, 0.90));
+  box-shadow: 0 0 14px rgba(103, 214, 255, 0.35);
+}
+
+/* 대형 모바일 가상패드 (손가락 터치 쾌적화) */
+.vjoy-zone {
+  left: 8px;
+  bottom: 8px;
+  width: 272px;
+  height: 272px;
+}
+.vjoy-base {
+  width: 204px;
+  height: 204px;
+}
+.vjoy-knob {
+  width: 80px;
+  height: 80px;
+  margin-left: -40px;
+  margin-top: -40px;
+}
+
+.vpad-actions {
+  right: 8px;
+  bottom: 8px;
+  width: 366px;
+  height: 332px;
+}
+.vbtn-atk {
+  right: 8px;
+  bottom: 8px;
+  width: 128px;
+  height: 128px;
+  font-size: 21px;
+}
+.vbtn-tal {
+  right: 152px;
+  bottom: 16px;
+  width: 104px;
+  height: 104px;
+  font-size: 16px;
+}
+.vbtn-dash {
+  right: 146px;
+  bottom: 136px;
+  width: 84px;
+  height: 84px;
+  font-size: 15px;
+}
+.vbtn-q {
+  right: 22px;
+  bottom: 154px;
+  width: 84px;
+  height: 84px;
+  font-size: 15px;
+}
+.vbtn-tac {
+  right: 272px;
+  bottom: 24px;
+  width: 74px;
+  height: 74px;
+  font-size: 13px;
+}
+.vbtn-item {
+  right: 266px;
+  bottom: 114px;
+  width: 70px;
+  height: 70px;
+  font-size: 12.5px;
+}
+.vbtn-reload {
+  right: 142px;
+  bottom: 236px;
+  width: 68px;
+  height: 68px;
+  font-size: 13px;
+}
+.vbtn-swap {
+  right: 232px;
+  bottom: 204px;
+  width: 68px;
+  height: 68px;
+  font-size: 13px;
+}
+
+#stage.touch-active #hud-bottom {
+  left: 286px;
+  right: 382px;
+}
+
+
+/* =========================================================
+   v2.8.5 우측 엄지 3단계 계층 배치 & 시야 확보 반투명화
+   1순위(핵심): 공격·부적·회피 / 2순위(스킬): 비기·전술·장전 / 3순위(보조): 교체·소모품(상단 분리)
+   ========================================================= */
+.vjoy-base {
+  opacity: 0.78;
+}
+.vbtn {
+  opacity: 0.76;
+  transition: opacity 0.08s ease, transform 0.06s ease;
+}
+.vbtn.pressed,
+.vbtn.aiming,
+.vbtn:active {
+  opacity: 1.0;
+}
+
+.vpad-actions {
+  right: 8px;
+  bottom: 8px;
+  width: 390px;
+  height: 390px;
+}
+
+/* 1순위: 핵심 코어 (엄지 기본 위치) */
+.vbtn-atk {
+  right: 10px;
+  bottom: 10px;
+  width: 128px;
+  height: 128px;
+  font-size: 21px;
+}
+.vbtn-tal {
+  right: 154px;
+  bottom: 16px;
+  width: 104px;
+  height: 104px;
+  font-size: 16px;
+}
+.vbtn-dash {
+  right: 146px;
+  bottom: 136px;
+  width: 88px;
+  height: 88px;
+  font-size: 15px;
+}
+
+/* 2순위: 스킬 라인 (2차 반경) */
+.vbtn-q {
+  right: 22px;
+  bottom: 158px;
+  width: 78px;
+  height: 78px;
+  font-size: 14.5px;
+}
+.vbtn-tac {
+  right: 274px;
+  bottom: 26px;
+  width: 74px;
+  height: 74px;
+  font-size: 13px;
+}
+.vbtn-reload {
+  right: 264px;
+  bottom: 118px;
+  width: 68px;
+  height: 68px;
+  font-size: 13px;
+}
+
+/* 3순위: 보조 유틸 (오터치 방지용 상단 분리) */
+.vbtn-swap {
+  right: 24px;
+  bottom: 292px;
+  width: 64px;
+  height: 64px;
+  font-size: 12px;
+}
+.vbtn-item {
+  right: 104px;
+  bottom: 292px;
+  width: 64px;
+  height: 64px;
+  font-size: 12px;
+}
+
+#stage.touch-active #hud-bottom {
+  left: 286px;
+  right: 398px;
+}

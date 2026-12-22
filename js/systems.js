@@ -460,15 +460,17 @@ BES.Systems = (function () {
     const url = BES.CONFIG && BES.CONFIG.HOF_API_URL;
     if (!url) return { ok: false, offline: true };
     try {
+      const baseNm = String(entry.name || "무명 퇴마사").trim().replace(/^📱/, "").slice(0, entry.isMobile ? 9 : 10) || "무명 퇴마사";
       const payload = {
         date: new Date().toISOString().slice(0, 10),
-        name: String(entry.name || "무명 퇴마사").trim().slice(0, 10) || "무명 퇴마사",
+        name: entry.isMobile ? ("📱" + baseNm) : baseNm,
         classId: (entry.classId === "gunner" || entry.classId === "monk") ? entry.classId : "warrior",
         score: Math.max(0, Math.round(Number(entry.score) || 0)),
         cleared: Math.max(0, Math.round(Number(entry.cleared) || 0)),
         reach: Math.max(1, Math.round(Number(entry.reach) || 1)),
         partySize: Math.max(1, Math.min(5, Math.round(Number(entry.partySize) || 1))),
-        isDaily: !!entry.isDaily
+        isDaily: !!entry.isDaily,
+        isMobile: !!entry.isMobile
       };
       // text/plain 헤더 사용으로 Google Apps Script CORS preflight 회피
       const resp = await fetch(url, {
@@ -497,6 +499,8 @@ BES.Systems = (function () {
       score: Number(entry.score) || 0,
       cleared: Number(entry.cleared) || 0,
       reach: Number(entry.reach) || 1,
+      isDaily: !!entry.isDaily,
+      isMobile: !!entry.isMobile,
       title: String(entry.title || "").trim().slice(0, 14),
       date: new Date().toISOString().slice(0, 10)
     });

@@ -228,14 +228,14 @@ BES.Input = (function () {
     const vjoyZone = document.getElementById("vjoy-zone");
     const vjoyBase = document.getElementById("vjoy-base");
     const vjoyKnob = document.getElementById("vjoy-knob");
-    const maxRadius = 60;
+    const maxRadius = 72;
 
     function updateJoy(clientX, clientY) {
       const rect = vjoyBase.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const dx = (clientX - cx) / (rect.width / 172);
-      const dy = (clientY - cy) / (rect.height / 172);
+      const dx = (clientX - cx) / (rect.width / 204);
+      const dy = (clientY - cy) / (rect.height / 204);
       const dist = Math.hypot(dx, dy);
       const clamped = Math.min(maxRadius, dist);
       const ang = Math.atan2(dy, dx);
@@ -305,7 +305,7 @@ BES.Input = (function () {
           const rect = btn.getBoundingClientRect();
           talCenterX = rect.left + rect.width / 2;
           talCenterY = rect.top + rect.height / 2;
-          talScale = rect.width / 88;
+          talScale = rect.width / 104;
           state.talismanAiming = true;
           state.talismanAimAngle = state.aimAngle;
           state.talismanAimPower = 0;
@@ -319,7 +319,7 @@ BES.Input = (function () {
           const dy = (e.clientY - talCenterY) / Math.max(0.25, talScale);
           const d = Math.hypot(dx, dy);
           const ang = Math.atan2(dy, dx);
-          const clampD = Math.min(34, d);
+          const clampD = Math.min(40, d);
           btn.style.setProperty("--tal-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
           btn.style.setProperty("--tal-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
           state.talismanAimPower = Math.min(1, d / 40);
@@ -367,7 +367,7 @@ BES.Input = (function () {
           const rect = btn.getBoundingClientRect();
           atkCenterX = rect.left + rect.width / 2;
           atkCenterY = rect.top + rect.height / 2;
-          atkScale = rect.width / 108;
+          atkScale = rect.width / 128;
           touchAtkHeld = true;
           state.attackAiming = true;
           state.attackAimAngle = state.aimAngle;
@@ -382,7 +382,7 @@ BES.Input = (function () {
           const dy = (e.clientY - atkCenterY) / Math.max(0.25, atkScale);
           const d = Math.hypot(dx, dy);
           const ang = Math.atan2(dy, dx);
-          const clampD = Math.min(36, d);
+          const clampD = Math.min(42, d);
           btn.style.setProperty("--atk-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
           btn.style.setProperty("--atk-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
           state.attackAimPower = Math.min(1, d / 44);
@@ -525,6 +525,7 @@ BES.Input = (function () {
     pollMenuGamepad: pollMenuGamepad,
     vibrate: vibrate,
     setTouchMode: setTouchMode,
+    isTouchDevice: isTouchDevice,
     getState: function () { return state; }
   };
 })();

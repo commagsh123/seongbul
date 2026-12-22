@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>성불시켜드립니다 v2.8.3 — PC·모바일 크로스플레이 에디션</title>
+  <title>성불시켜드립니다 v2.8.5 — PC·모바일 크로스플레이 에디션</title>
   <meta name="theme-color" content="#07080d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="css/style.css?v=2.8.3" />
+  <link rel="stylesheet" href="css/style.css?v=2.8.5" />
 </head>
 <body>
   <div id="viewport">
@@ -33,7 +33,7 @@
               <strong id="hud-exp-mult" class="cyan-text">×1.0</strong>
             </div>
           </div>
-          <!-- v2.8.3 전직업 공통 장비 2칸 (무기 · 방패 + 실시간 방패 쿨타임) -->
+          <!-- v2.8.5 전직업 공통 장비 2칸 (무기 · 방패 + 실시간 방패 쿨타임) -->
           <div id="hud-equip-bar" class="hud-panel equip-dual-bar">
             <div id="eq-slot-weapon" class="eq-slot empty" title="전용 무기 (보유 시 [Tab/V] 또는 클릭으로 교체)">
               <div class="eq-slot-head">
@@ -372,6 +372,10 @@
                   <span id="daily-toggle-label">📅 오늘의 퇴마 (일일 경쟁전): 꺼짐</span>
                   <small id="daily-toggle-sub">오늘 하루 모두에게 100% 똑같은 맵·보스·유물 출현! 운빨 없는 실력 대결 (랭킹에 📅오늘 기록)</small>
                 </button>
+                <button id="btn-mobile-mode-toggle" class="daily-toggle-btn mobile-mode-btn" type="button">
+                  <span id="mobile-mode-label">📱 모바일 전용 모드 (스마트 조준 · 자동 장전): 꺼짐</span>
+                  <small>부적 우선 자동 타겟팅(의태 제외) · 사선 안전 공격 오토 에임 · 자동 장전 · 자석 +25% · 대시 무적 보정 (PC·모바일 크로스 멀티 가능 · 랭킹에 📱모바일 표시)</small>
+                </button>
               </div>
 
               <div class="setup-section">
@@ -431,7 +435,7 @@
             </div>
           </div>
         </div>
-        <div id="title-version-badge" class="title-version-badge">v2.8.3</div>
+        <div id="title-version-badge" class="title-version-badge">v2.8.5</div>
       </section>
 
       <!-- 사망 전용 팝업 영혼상점 (열려 있어도 10분 시계 계속 흐름!) -->
@@ -653,7 +657,7 @@
             </div>
             <div class="guide-pane hidden" data-gpane="controls">
               <ul class="guide-list">
-                <li><strong>📱 모바일 트윈스틱 터치 (후퇴 사격 &amp; 부적 드래그 조준!):</strong> 좌측 대형 조이스틱으로 이동하면서, 우측 <b>공격 버튼</b>을 <strong>누른 채 원하는 방향으로 당기면 뒤로 빠지면서도 정밀 조준(카이팅)</strong>이 가능합니다! <b>부적 버튼</b>도 당겼다 떼면 조준선대로 투척(짧게 탭하면 즉시 투척)!</li>
+                <li><strong>📱 모바일 전용 모드 &amp; 대형 가상패드:</strong> 모바일 기기 접속 시 자동 활성화(시작화면에서 켜고 끄기 가능 · PC 유저와 크로스 멀티 지원 · 랭킹에 <b>📱모바일</b> 표시). 짧게 탭하면 <b>복주머니→황금 인질→거대 원혼→일반 인질</b> 순으로 부적 자동 조준(의태 귀신 제외), 공격 시 사선에 인질이 없을 때만 안전 오토 에임(거울 보스 비스포일러), 포수 자동 장전, 자석 +25%가 적용됩니다. 공격·부적 버튼 모두 <strong>당겨서 수동 조준</strong>도 가능하며, 상단 <b>[가상패드]</b> 버튼이나 설정창에서 패드를 언제든 켜고 끌 수 있습니다.</li>
                 <li><strong>PC 키보드/마우스:</strong> WASD 이동 · 좌클 공격 · 우클/E 부적 · 스페이스 회피 · <b>F</b> 전술기 · <b>Q</b> 비기 · <b>C</b> 소모품 · <b>R</b> 장전 · <b>Tab/V</b> 무기 교체 · <b>1~4</b> 멀티 퀵 핑 · <b>ESC</b> 일시정지</li>
                 <li><strong>게임패드 (자동 인식 · 진동):</strong> L이동 · R조준 · RT공격 · LT부적 · LB/A회피 · RB/X전술 · Y비기 · B장전 · 십자키 상하 소모품 · 십자키 좌우 무기 교체 · Start 메뉴</li>
                 <li><strong>입력 버퍼링 &amp; 사운드:</strong> 0.12초 선입력 지원으로 연타 시 조작이 부드럽게 이어집니다. <b>[⚙ 설정]</b>에서 BGM과 효과음 볼륨을 각각 0~100%로 조절할 수 있습니다.</li>
@@ -693,7 +697,7 @@
         <div class="scroll-modal settings-modal">
           <div class="modal-header">
             <h2 class="modal-title gold-text">⚙ 인터페이스 설정 · 데이터 백업</h2>
-            <span class="diff-badge">v2.8.3 통합 관리</span>
+            <span class="diff-badge">v2.8.5 통합 관리</span>
           </div>
           <div class="settings-grid">
             <div class="setting-row">
@@ -822,20 +826,20 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <script src="js/error_logger.js?v=2.8.3"></script>
-  <script src="js/config.js?v=2.8.3"></script>
-  <script src="js/assets.js?v=2.8.3"></script>
-  <script src="js/systems.js?v=2.8.3"></script>
-  <script src="js/audio.js?v=2.8.3"></script>
-  <script src="js/camera.js?v=2.8.3"></script>
-  <script src="js/map_builder.js?v=2.8.3"></script>
-  <script src="js/ai.js?v=2.8.3"></script>
-  <script src="js/sprites.js?v=2.8.3"></script>
-  <script src="js/entities.js?v=2.8.3"></script>
-  <script src="js/render.js?v=2.8.3"></script>
-  <script src="js/input.js?v=2.8.3"></script>
-  <script src="js/net.js?v=2.8.3"></script>
-  <script src="js/main.js?v=2.8.3"></script>
+  <script src="js/error_logger.js?v=2.8.5"></script>
+  <script src="js/config.js?v=2.8.5"></script>
+  <script src="js/assets.js?v=2.8.5"></script>
+  <script src="js/systems.js?v=2.8.5"></script>
+  <script src="js/audio.js?v=2.8.5"></script>
+  <script src="js/camera.js?v=2.8.5"></script>
+  <script src="js/map_builder.js?v=2.8.5"></script>
+  <script src="js/ai.js?v=2.8.5"></script>
+  <script src="js/sprites.js?v=2.8.5"></script>
+  <script src="js/entities.js?v=2.8.5"></script>
+  <script src="js/render.js?v=2.8.5"></script>
+  <script src="js/input.js?v=2.8.5"></script>
+  <script src="js/net.js?v=2.8.5"></script>
+  <script src="js/main.js?v=2.8.5"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       window.addEventListener("load", function () {

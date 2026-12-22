@@ -194,6 +194,119 @@ BES.Entities = (function () {
     return !!(p && p.equip && p.equip.shieldLevel >= 5);
   }
 
+  // v2.8.4 모바일 모드: 부적 우선순위 스마트 타겟팅 (복주머니 -> 황금 인질 -> 거대 원혼 -> 일반 인질 · 의태 귀신 제외!)
+  function pickSmartTalismanTarget(state, p) {
+    if (!state || !p || !state.hostages || state.hostages.length === 0) return null;
+    let bestH = null, bestPri = 99, bestD = Infinity;
+    for (let i = 0; i < state.hostages.length; i++) {
+      const h = state.hostages[i];
+      if (!h || h.isMimic) continue;
+      let pri = 4;
+      if (h.role === "lucky") pri = 1;
+      else if (h.isMissionGolden) pri = 2;
+      else if (h.isMergedGiant) pri = 3;
+      const d = dist(p.x, p.y, h.x, h.y);
+      if (pri < bestPri || (pri === bestPri && d < bestD)) {
+        bestPri = pri;
+        bestD = d;
+        bestH = h;
+      }
+    }
+    return bestH;
+  }
+
+  // v2.8.4 모바일 모드 공격 스마트 오토 에임 (안 A: 사선 인질 체크로 오폭 방지 + 거울의 방 스포일러 원천 차단!)
+  function computeMobileAutoAim(state, p) {
+    if (!state || !state.isMobileMode || !p || p.dead || state.scene !== "indoor") return null;
+    const b = state.building;
+    if (!b || b.hp <= 0) return null;
+
+    // 파계승은 인질 오폭이 없으므로 가장 가까운 인질/의태 귀신을 자동 조준
+    if (p.classId === "monk") {
+      const maxR = isUsingSpecialWeapon(p) ? 145 : 95;
+      let bestH = null, bestD = maxR;
+      for (let i = 0; i < state.hostages.length; i++) {
+        const h = state.hostages[i];
+        const d = dist(p.x, p.y, h.x, h.y);
+        if (d < bestD) { bestD = d; bestH = h; }
+      }
+      return bestH ? { x: bestH.x, y: bestH.y, angle: Math.atan2(bestH.y - p.y, bestH.x - p.x), label: "인질" } : null;
+    }
+
+    const isGunner = (p.classId === "gunner");
+    const useSpec = isUsingSpecialWeapon(p);
+    const maxRange = isGunner ? 520 : (useSpec ? 160 : 108);
+    const ignoreHostageBlock = (p.feverTimer > 0) || (isGunner && p.silverBullets > 0);
+
+    function hasHostageOnPath(tx, ty) {
+      if (ignoreHostageBlock) return false;
+      const segLen = dist(p.x, p.y, tx, ty);
+      const tAng = Math.atan2(ty - p.y, tx - p.x);
+      for (let i = 0; i < state.hostages.length; i++) {
+        const h = state.hostages[i];
+        if (!h || h.isMimic || h.isAnimal || h.immunePhysical) continue;
+        const hd = dist(p.x, p.y, h.x, h.y);
+        if (hd > segLen + 14) continue;
+        if (!isGunner && !useSpec) {
+          // 무사 조선도(넓은 부채꼴): 부채꼴 반경 안에 일반 인질이 있으면 오토 에임 금지
+          if (hd <= C.CLASSES.warrior.base.range + h.r + 6) {
+            let da = Math.atan2(h.y - p.y, h.x - p.x) - tAng;
+            while (da > Math.PI) da -= Math.PI * 2;
+            while (da < -Math.PI) da += Math.PI * 2;
+            if (Math.abs(da) <= C.CLASSES.warrior.base.arc * 0.55) return true;
+          }
+        } else {
+          const pad = isGunner ? (h.r + 10) : (h.r + 14);
+          if (pointToSegDist(h.x, h.y, p.x, p.y, tx, ty) <= pad) return true;
+        }
+      }
+      return false;
+    }
+
+    const candidates = [];
+    // 1순위: 살아있는 봉인 기둥
+    for (let i = 0; i < b.pillars.length; i++) {
+      const pl = b.pillars[i];
+      if (pl.sealPillar && !pl.sealBroken) {
+        const px = pl.x + pl.w / 2, py = pl.y + pl.h * 0.6;
+        const d = dist(p.x, p.y, px, py);
+        if (d <= maxRange) candidates.push({ pri: 1, d: d, x: px, y: py, label: "봉인 기둥" });
+      }
+    }
+    // 2순위: 의태 귀신
+    for (let i = 0; i < state.hostages.length; i++) {
+      const h = state.hostages[i];
+      if (h.isMimic) {
+        const d = dist(p.x, p.y, h.x, h.y);
+        if (d <= maxRange) candidates.push({ pri: 2, d: d, x: h.x, y: h.y, label: "의태 귀신" });
+      }
+    }
+    // 3순위: 악령핵 (거울의 방에서는 진짜/가짜 구분 없이 무조건 가장 가까운 핵을 동등 후보로!)
+    const aliveClones = (b.bossGimmick === "mirror_room" && b.mirrorClones)
+      ? b.mirrorClones.filter(function (cl) { return cl.alive; })
+      : [];
+    const coreD = dist(p.x, p.y, b.core.cx, b.core.cy);
+    if (coreD <= maxRange + 40) {
+      candidates.push({ pri: 3, d: coreD, x: b.core.cx, y: b.core.cy, label: aliveClones.length > 0 ? "핵 후보" : "악령핵" });
+    }
+    for (let ci = 0; ci < aliveClones.length; ci++) {
+      const cl = aliveClones[ci];
+      const cd = dist(p.x, p.y, cl.cx, cl.cy);
+      if (cd <= maxRange + 40) {
+        candidates.push({ pri: 3, d: cd, x: cl.cx, y: cl.cy, label: "핵 후보" });
+      }
+    }
+
+    candidates.sort(function (a, b2) { return a.pri !== b2.pri ? (a.pri - b2.pri) : (a.d - b2.d); });
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (!hasHostageOnPath(c.x, c.y)) {
+        return { x: c.x, y: c.y, angle: Math.atan2(c.y - p.y, c.x - p.x), label: c.label };
+      }
+    }
+    return null;
+  }
+
   // +5강 초월 방패: 완전방어 발동 시 주변 인질 1명 자동 성불!
   function triggerShieldTranscendExorcise(state, p) {
     if (!isShieldTranscended(p) || !state.hostages || state.hostages.length === 0) return;
@@ -2006,6 +2119,16 @@ BES.Entities = (function () {
     const p = state.player;
     if (p.attackCd > 0 || state.scene !== "indoor" || state.purifyAnim > 0) return;
     const b = state.building;
+    // v2.8.4 모바일 모드 스마트 오토 에임 (수동 드래그 중이 아닐 때 · 사선 인질 회피 · 거울의 방 비스포일러)
+    const inpNow = BES.Input ? BES.Input.getState() : null;
+    const manualDragAtk = !!(inpNow && inpNow.attackAiming && (inpNow.attackAimPower || 0) >= 0.25);
+    if (state.isMobileMode && !manualDragAtk) {
+      const autoTgt = computeMobileAutoAim(state, p);
+      if (autoTgt) {
+        p.aimAngle = autoTgt.angle;
+        p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+      }
+    }
     // v1.1.4: 포수·무사 모두 조준 방향(마우스/조이스틱) 그대로 사격·베기 (핵 강제 고정 제거)
     const galeMult = p.galeTimer > 0 ? 1.35 : 1.0;
     const swiftMult = p.swiftAspdTimer > 0 ? 1.20 : 1.0;
@@ -2328,6 +2451,10 @@ BES.Entities = (function () {
     } else {
       if (p.reloading) return;
       if (p.ammo <= 0 && p.galeTimer <= 0) {
+        if (state.isMobileMode) {
+          startReload(state);
+          return;
+        }
         p.attackCd = 0.25;
         BES.Audio.dryFire();
         addFloatText(state, p.x, p.y - 28, "[R] 수동 장전!", "#ffae42", false);
@@ -2414,7 +2541,9 @@ BES.Entities = (function () {
       if (!p.activeReloadUsed) {
         const ratio = p.reloadElapsed / Math.max(0.1, effRel);
         p.activeReloadUsed = true;
-        if (ratio >= 0.50 && ratio <= 0.76) {
+        const arMin = state.isMobileMode ? 0.42 : 0.50;
+        const arMax = state.isMobileMode ? 0.82 : 0.76;
+        if (ratio >= arMin && ratio <= arMax) {
           p.reloading = false;
           p.ammo = effMag;
           p.activeCritTimer = 3.2;
@@ -2588,13 +2717,12 @@ BES.Entities = (function () {
     const hasExplicitAngle = (typeof overrideAngle === "number");
     let angle = hasExplicitAngle ? overrideAngle : p.aimAngle;
     const diffCfg = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
-    if (!hasExplicitAngle && diffCfg.talismanAutoTarget && BES.Input.getState().touchMode && state.settings && state.settings.smartAim && state.hostages.length > 0) {
-      let bestH = null, bestD = Infinity;
-      for (let i = 0; i < state.hostages.length; i++) {
-        const h = state.hostages[i];
-        const d = dist(p.x, p.y, h.x, h.y);
-        if (d < bestD) { bestD = d; bestH = h; }
-      }
+    const useSmartTal = !hasExplicitAngle && state.hostages.length > 0 && (
+      state.isMobileMode ||
+      (diffCfg.talismanAutoTarget && BES.Input.getState().touchMode && state.settings && state.settings.smartAim)
+    );
+    if (useSmartTal) {
+      const bestH = pickSmartTalismanTarget(state, p);
       if (bestH) angle = Math.atan2(bestH.y - p.y, bestH.x - p.x);
     }
     const spd = 455 * (p.talismanSpdMult || 1.0);
@@ -2626,6 +2754,7 @@ BES.Entities = (function () {
     p.dashDirX = dx;
     p.dashDirY = dy;
     p.dashTimer = 0.19;
+    if (state.isMobileMode) p.invulnTimer = Math.max(p.invulnTimer || 0, 0.25);
     p.dashCd = p.dashMaxCd;
     p.dashStrikeTimer = 0.45;
     p.dashGrazeDone = false;
@@ -4623,7 +4752,7 @@ BES.Entities = (function () {
     }
 
     // 7. 바닥 드랍 아이템 회수 (영혼 자석 반영)
-    const pullR = p.pickupRadius || 64;
+    const pullR = Math.round((p.pickupRadius || 64) * (state.isMobileMode ? 1.25 : 1.0));
     for (let i = state.drops.length - 1; i >= 0; i--) {
       const dr = state.drops[i];
       dr.life -= dt;
@@ -4676,7 +4805,9 @@ BES.Entities = (function () {
     const b = state.building;
     const A = b.arena;
     const savedPlayer = state.player;
+    const savedMobileMode = state.isMobileMode;
     state.player = pl;
+    state.isMobileMode = !!(inp && inp.isMobileMode);
     try {
       if (pl.attackCd > 0) pl.attackCd -= dt;
       if (pl.tacticalCd > 0) pl.tacticalCd -= dt;
@@ -4806,6 +4937,7 @@ BES.Entities = (function () {
       }
     } finally {
       state.player = savedPlayer;
+      state.isMobileMode = savedMobileMode;
     }
   }
 
@@ -4834,6 +4966,8 @@ BES.Entities = (function () {
     addFloatText: addFloatText,
     getStreakBonus: getStreakBonus,
     isWeaponTranscended: isWeaponTranscended,
-    isShieldTranscended: isShieldTranscended
+    isShieldTranscended: isShieldTranscended,
+    pickSmartTalismanTarget: pickSmartTalismanTarget,
+    computeMobileAutoAim: computeMobileAutoAim
   };
 })();

@@ -2425,13 +2425,10 @@ BES.Render = (function () {
         const d = Math.hypot(h.x - wp.x, h.y - wp.y);
         if (d < bestD) { bestD = d; best = h; }
       }
-    } else if (inp && inp.touchMode) {
-      let bestD = Infinity;
-      for (let i = 0; i < state.hostages.length; i++) {
-        const h = state.hostages[i];
-        const d = Math.hypot(h.x - p.x, h.y - p.y);
-        if (d < bestD) { bestD = d; best = h; }
-      }
+    } else if (state.isMobileMode || (inp && inp.touchMode)) {
+      best = (BES.Entities && BES.Entities.pickSmartTalismanTarget)
+        ? BES.Entities.pickSmartTalismanTarget(state, p)
+        : null;
     }
     if (!best) return;
 
@@ -3078,7 +3075,23 @@ BES.Render = (function () {
     const p = state.player;
     if (!p || p.dead || state.mode !== "playing") return;
     const inp = BES.Input.getState();
-    if (!inp || !inp.attackAiming || (inp.attackAimPower || 0) < 0.25) return;
+    if (!inp || !inp.attackAiming || (inp.attackAimPower || 0) < 0.25) {
+      // v2.8.4 모바일 모드 스마트 오토 에임 대상 은은한 락온 표시 (수동 드래그 비활성 시)
+      if (state.isMobileMode && BES.Entities && BES.Entities.computeMobileAutoAim) {
+        const at = BES.Entities.computeMobileAutoAim(state, p);
+        if (at) {
+          g.save();
+          g.strokeStyle = "rgba(103, 214, 255, 0.52)";
+          g.lineWidth = 2;
+          g.setLineDash([5, 5]);
+          g.lineDashOffset = -time * 24;
+          g.beginPath(); g.arc(at.x, at.y, 26 + Math.sin(time * 7) * 2.5, 0, Math.PI * 2); g.stroke();
+          g.setLineDash([]);
+          g.restore();
+        }
+      }
+      return;
+    }
     const ang = inp.attackAimAngle;
     const len = p.classId === "gunner" ? 280 : (p.classId === "warrior" ? 135 : 95);
     const ex = p.x + Math.cos(ang) * len;

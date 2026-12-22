@@ -31,6 +31,7 @@ window.BES = window.BES || {};
   let selectedClass = "warrior";
   let selectedDiff = "normal";
   let dailyChallengeOn = false;
+  let mobileModeOn = !!(BES.Input && BES.Input.isTouchDevice && BES.Input.isTouchDevice());
   let selectedPartySize = 1;
   let selectedMutator = "none";
   let listeningAction = null;
@@ -50,6 +51,7 @@ window.BES = window.BES || {};
     chromaStrength: 0,
     classId: "warrior",
     diffId: "normal",
+    isMobileMode: false,
     partySize: 1,
     stageNum: 1,
     highestReach: 1,
@@ -293,6 +295,17 @@ window.BES = window.BES || {};
       sChip.title = "[노데스 연승 광기] " + state.streak + "연승: 공속·이속·공적 +" + pct + "% (인질도 가속)";
       sChip.textContent = "🔥" + state.streak + "연승 광기";
       wrap.appendChild(sChip);
+      cnt++;
+    }
+
+    if (state.isMobileMode) {
+      const mChip = document.createElement("span");
+      mChip.className = "synergy-chip";
+      mChip.style.borderColor = "#67d6ff";
+      mChip.style.color = "#9be6ff";
+      mChip.title = "[모바일 전용 모드] 부적 우선 자동 타겟팅 · 공격 사선 안전 오토 에임 · 자동 장전 · 자석 +25%";
+      mChip.textContent = "📱모바일";
+      wrap.appendChild(mChip);
       cnt++;
     }
 
@@ -752,6 +765,7 @@ window.BES = window.BES || {};
     state.classId = selectedClass;
     state.diffId = selectedDiff;
     state.isDailyRun = !!dailyChallengeOn;
+    state.isMobileMode = !!mobileModeOn;
     if (BES.RNG) BES.RNG.initDaily(state.isDailyRun);
     state.partySize = selectedPartySize;
     state.stageNum = 1;
@@ -1433,7 +1447,7 @@ window.BES = window.BES || {};
     if (state.runTitles && state.runTitles.all) BES.Systems.recordCodexTitles(state.runTitles.all);
     state.hofRegistered = false;
 
-    const dailyPrefix = (state.isDailyRun && BES.RNG) ? ("[📅 " + BES.RNG.getDailyKey() + "] ") : "";
+    const dailyPrefix = ((state.isDailyRun && BES.RNG) ? ("[📅 " + BES.RNG.getDailyKey() + "] ") : "") + (state.isMobileMode ? "[📱모바일] " : "");
     document.getElementById("go-title").textContent =
       dailyPrefix + (saved.isNewBest ? "★ 최고 기록 경신! 5분 퇴마 종료" : "5분 퇴마 작전 종료");
     const mvpRows = state.isMulti ? (BES.Net.isHost() ? buildMultiMvpRows() : state.multiMvpRows) : null;
@@ -2098,11 +2112,15 @@ window.BES = window.BES || {};
       row.className = "hof-row" + (i === 0 ? " rank-1" : "");
       const clsCol = it.classId === "gunner" ? "cyan-text" : (it.classId === "monk" ? "amber-text" : "gold-text");
       const clsTxt = it.classId === "gunner" ? "포수" : (it.classId === "monk" ? "파계승" : "무사");
-      const extraTag = it.isDaily ? '<span class="title-card" style="border-color:#ffe26a;color:#ffe26a;">📅오늘</span>' :
-        (it.title ? ('<span class="title-card">' + it.title + '</span>') : (it.partySize > 1 ? ('<span class="title-card">' + it.partySize + '인</span>') : ''));
+      const rawNm = String(it.name || "무명 퇴마사");
+      const isMobRec = !!it.isMobile || rawNm.indexOf("📱") === 0 || rawNm.indexOf("[모바일]") !== -1;
+      const dispNm = rawNm.replace(/^📱/, "").replace(/\s*\[모바일\]/g, "").trim() || "무명 퇴마사";
+      const mobTag = isMobRec ? '<span class="title-card" style="border-color:#67d6ff;color:#67d6ff;">📱모바일</span>' : '';
+      const extraTag = (it.isDaily ? '<span class="title-card" style="border-color:#ffe26a;color:#ffe26a;">📅오늘</span>' :
+        (it.title ? ('<span class="title-card">' + it.title + '</span>') : (it.partySize > 1 ? ('<span class="title-card">' + it.partySize + '인</span>') : ''))) + mobTag;
       row.innerHTML =
         '<span class="hof-rank">' + (i + 1) + '위</span>' +
-        '<span class="hof-name">' + it.name + extraTag + '</span>' +
+        '<span class="hof-name">' + dispNm + extraTag + '</span>' +
         '<span class="' + clsCol + '">' + clsTxt + '</span>' +
         '<span class="jade-text">' + (it.cleared || 0) + '채 정화</span>' +
         '<span class="gold-text">' + Number(it.score || 0).toLocaleString() + '</span>';
@@ -2465,6 +2483,7 @@ window.BES = window.BES || {};
         reach: state.highestReach,
         partySize: state.partySize || 1,
         isDaily: !!state.isDailyRun,
+        isMobile: !!state.isMobileMode,
         title: (state.runTitles && state.runTitles.primary) ? state.runTitles.primary : ""
       };
       BES.Systems.addHofEntry(entry);
@@ -2804,6 +2823,7 @@ window.BES = window.BES || {};
     state.multiWaitingShop = false;
     state.diffId = (lb && lb.diffId) || "normal";
     state.isDailyRun = !!dailyChallengeOn;
+    state.isMobileMode = !!mobileModeOn;
     if (BES.RNG) BES.RNG.initDaily(state.isDailyRun);
     if (lb && lb.beasts) Object.assign(selectedBeasts, lb.beasts);
     state.partySize = Math.max(1, Math.min(5, plist.length));
@@ -3971,6 +3991,21 @@ window.BES = window.BES || {};
       BES.Audio.uiClick();
       dailyChallengeOn = !dailyChallengeOn;
       syncDailyToggleUI();
+    });
+  }
+  const mobModeBtn = document.getElementById("btn-mobile-mode-toggle");
+  const mobModeLbl = document.getElementById("mobile-mode-label");
+  function syncMobileModeUI() {
+    if (!mobModeBtn || !mobModeLbl) return;
+    mobModeBtn.classList.toggle("active", mobileModeOn);
+    mobModeLbl.textContent = "📱 모바일 전용 모드 (스마트 조준 · 자동 장전): " + (mobileModeOn ? "켜짐 ✓" : "꺼짐");
+  }
+  if (mobModeBtn) {
+    syncMobileModeUI();
+    mobModeBtn.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      mobileModeOn = !mobileModeOn;
+      syncMobileModeUI();
     });
   }
   const verBadgeEl = document.getElementById("title-version-badge");
