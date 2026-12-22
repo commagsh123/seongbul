@@ -73,6 +73,7 @@ window.BES = window.BES || {};
     hitstop: 0,
     shake: 0,
     combo: 0,
+    streak: 0,
     nextEntityId: 1,
 
     // 10분 판 전체(사망 후에도!) 유지되는 영구 성장 · 유물 · 패시브 · 비전
@@ -191,6 +192,15 @@ window.BES = window.BES || {};
       title = "🪞 거울의 방";
       desc = "환영 핵을 간파하고 진짜 악령핵을 찾아 정화하라!";
     }
+    const subTitleMap = {
+      rotating_mirror: " + 🪞 회전 요경",
+      seal_pillars: " + 🔮 보조 봉인 기둥",
+      pillar_beams: " + ⚡ 기둥 저주 광선"
+    };
+    if (b.bossSubGimmick && subTitleMap[b.bossSubGimmick]) {
+      title += subTitleMap[b.bossSubGimmick];
+      desc += " (6채+ 복합 기믹 활성화!)";
+    }
     document.getElementById("bc-sub").textContent = "제 " + b.stageNum + " 채 보스 전각 · " + (state.diffId === "hard" ? "어려움" : "보통");
     document.getElementById("bc-title").textContent = title;
     document.getElementById("bc-desc").textContent = desc;
@@ -267,6 +277,19 @@ window.BES = window.BES || {};
       chip.title = "[공명] " + sy.name + ": " + sy.desc;
       chip.textContent = "✦" + sy.name;
       wrap.appendChild(chip);
+      cnt++;
+    }
+
+    if ((state.streak || 0) >= 2) {
+      const stB = BES.Entities.getStreakBonus ? BES.Entities.getStreakBonus(state) : null;
+      const sChip = document.createElement("span");
+      sChip.className = "synergy-chip";
+      sChip.style.borderColor = "#ff6b4a";
+      sChip.style.color = "#ff9c7a";
+      const pct = stB ? Math.round((stB.scoreMult - 1) * 100) : 0;
+      sChip.title = "[노데스 연승 광기] " + state.streak + "연승: 공속·이속·공적 +" + pct + "% (인질도 가속)";
+      sChip.textContent = "🔥" + state.streak + "연승 광기";
+      wrap.appendChild(sChip);
       cnt++;
     }
 
@@ -739,6 +762,7 @@ window.BES = window.BES || {};
     state.timeFreezeTimer = 0;
     state.purifyAnim = 0;
     state.combo = 0;
+    state.streak = 0;
 
     state.upgrades = { atk: 0, def: 0, hp: 0, spd: 0, tech: 0 };
     state.equip = { weaponOwned: false, weaponLevel: -1, activeWeapon: "default", shieldLevel: -1 };
@@ -984,6 +1008,7 @@ window.BES = window.BES || {};
     state.stats.stageDeaths += 1;
     state.stats.totalDeaths += 1;
     state.combo = 0;
+    state.streak = 0;
 
     if (!state.isMulti) {
       state.multiWaitingShop = false;
@@ -1202,7 +1227,10 @@ window.BES = window.BES || {};
       state.fastestStage1 = elapsed;
     }
 
-    const sMult = (b && b.scoreMult) ? b.scoreMult : 1.0;
+    state.streak = (state.streak || 0) + 1;
+    const stB = (BES.Entities && BES.Entities.getStreakBonus) ? BES.Entities.getStreakBonus(state) : { scoreMult: 1.0 };
+    const mMult = (b && b.missionScoreMult) ? b.missionScoreMult : 1.0;
+    const sMult = ((b && b.scoreMult) ? b.scoreMult : 1.0) * stB.scoreMult * mMult;
     if (sMult > 1.0) {
       const extra = Math.round(state.stats.stageScore * (sMult - 1.0));
       state.stats.stageScore += extra;
@@ -1550,8 +1578,29 @@ window.BES = window.BES || {};
         } else if (b.bossGimmick === "mirror_room") {
           gimBadge.textContent = "🪞 거울의 방";
           gimBadge.classList.remove("hidden");
+        } else if (b.crushing && b.crushing.active) {
+          gimBadge.textContent = "🧱 압사 전각";
+          gimBadge.classList.remove("hidden");
         } else {
           gimBadge.classList.add("hidden");
+        }
+        if (b.bossGimmick && b.bossSubGimmick) {
+          const sLbl = b.bossSubGimmick === "rotating_mirror" ? "+요경" : (b.bossSubGimmick === "seal_pillars" ? "+봉인" : "+광선");
+          gimBadge.textContent += " " + sLbl;
+        }
+      }
+      const mPill = document.getElementById("mission-hud-pill");
+      if (mPill) {
+        if (b.mission && b.mission.status === "active") {
+          const tStr = Math.max(0, b.mission.timer || 0).toFixed(1) + "초";
+          if (b.mission.kind === "candles") {
+            mPill.textContent = "🕯 돌발 미션: 촛대 " + (b.mission.doneCount || 0) + "/3 · " + tStr;
+          } else {
+            mPill.textContent = "⭐ 돌발 미션: 황금 인질(부적×2) · " + tStr;
+          }
+          mPill.classList.remove("hidden");
+        } else {
+          mPill.classList.add("hidden");
         }
       }
 
@@ -1589,6 +1638,10 @@ window.BES = window.BES || {};
         state.hostages.length + "/" + b.maxConcurrent + " (잔여 " + b.remainingPool + ")";
     } else if (state.outdoor) {
       karmaBadge.classList.add("hidden");
+      const mPillOut = document.getElementById("mission-hud-pill");
+      if (mPillOut) mPillOut.classList.add("hidden");
+      const gimOut = document.getElementById("boss-gimmick-badge");
+      if (gimOut) gimOut.classList.add("hidden");
       document.getElementById("boss-name").textContent = "제 " + state.stageNum + " 채 · " + state.outdoor.themeName + " 앞 노지";
       const debTag = document.getElementById("boss-debuff");
       debTag.textContent = state.stageNum >= 2 ? ("입장 시 " + p.level + "단 비례 강화") : "1채 기준선 · 45초 정화";
@@ -1667,7 +1720,7 @@ window.BES = window.BES || {};
       if (eqWSlot && eqWName && eqWSub) {
         if (p.equip && p.equip.weaponOwned) {
           const isSpec = p.equip.activeWeapon === "special";
-          const wLv = p.equip.weaponLevel > 0 ? (" +" + p.equip.weaponLevel) : "";
+          const wLv = p.equip.weaponLevel >= 5 ? " +5★초월" : (p.equip.weaponLevel > 0 ? (" +" + p.equip.weaponLevel) : "");
           eqWSlot.classList.remove("empty");
           eqWSlot.classList.add("clickable");
           eqWSlot.style.borderColor = eqDef.weapon.color;
@@ -1707,7 +1760,7 @@ window.BES = window.BES || {};
           eqSSlot.classList.remove("empty");
           eqSSlot.classList.toggle("shield-ready", ready);
           eqSSlot.style.borderColor = ready ? shCfg.color : "rgba(180, 190, 210, 0.35)";
-          eqSName.textContent = shCfg.icon + " " + shCfg.name + (sLv > 0 ? (" +" + sLv) : "");
+          eqSName.textContent = shCfg.icon + " " + shCfg.name + (sLv >= 5 ? " +5★초월" : (sLv > 0 ? (" +" + sLv) : ""));
           eqSName.style.color = shCfg.color;
           eqSSub.textContent = ready ? "준비!" : (curCd.toFixed(1) + "s");
           eqSSub.style.color = ready ? "#7cf2c8" : "#ffd27d";
@@ -2733,6 +2786,7 @@ window.BES = window.BES || {};
     state.purifyAnim = 0;
     state.bossLootTimer = 0;
     state.combo = 0;
+    state.streak = 0;
     state.upgrades = { atk: 0, def: 0, hp: 0, spd: 0, tech: 0 };
     state.equip = { weaponOwned: false, weaponLevel: -1, activeWeapon: "default", shieldLevel: -1 };
     state.relics = {};
@@ -2929,11 +2983,22 @@ window.BES = window.BES || {};
         bossGimmick: b.bossGimmick || null,
         coreTelegraph: Math.round((b.coreTelegraph || 0) * 100) / 100,
         coreNextPos: b.coreNextPos ? { x: Math.round(b.coreNextPos.x), y: Math.round(b.coreNextPos.y) } : null,
+        bossSubGimmick: b.bossSubGimmick || null,
+        arena: { left: b.arena.left, right: b.arena.right, top: b.arena.top, bottom: b.arena.bottom },
+        crushing: b.crushing ? { active: !!b.crushing.active, insetX: Math.round(b.crushing.insetX), insetY: Math.round(b.crushing.insetY), pushFlash: Math.round((b.crushing.pushFlash || 0) * 100) / 100 } : null,
+        pillarBeams: (b.pillarBeams || []).map(function (bm) { return { x1: bm.x1, y1: bm.y1, x2: bm.x2, y2: bm.y2, phase: bm.phase }; }),
+        mission: b.mission ? {
+          kind: b.mission.kind, status: b.mission.status, timer: Math.round((b.mission.timer || 0) * 10) / 10,
+          doneCount: b.mission.doneCount || 0, totalCount: b.mission.totalCount || 3,
+          candles: b.mission.candles ? b.mission.candles.map(function (cd) { return { x: cd.x, y: cd.y, lit: !!cd.lit, r: cd.r || 18 }; }) : null
+        } : null,
+        mergeCluster: b.mergeCluster ? { x: Math.round(b.mergeCluster.x), y: Math.round(b.mergeCluster.y), timer: Math.round(b.mergeCluster.timer * 10) / 10, maxTimer: b.mergeCluster.maxTimer, pts: b.mergeCluster.pts } : null,
         mirrorShield: b.mirrorShield ? {
           side: b.mirrorShield.side,
           cx: Math.round(b.mirrorShield.cx), cy: Math.round(b.mirrorShield.cy),
           x: Math.round(b.mirrorShield.x), y: Math.round(b.mirrorShield.y),
           w: b.mirrorShield.w, h: b.mirrorShield.h,
+          rotates: !!b.mirrorShield.rotates, rotWarn: !!b.mirrorShield.rotWarn,
           hitFlash: Math.round((b.mirrorShield.hitFlash || 0) * 100) / 100
         } : null,
         pillars: (b.pillars || []).map(function (pl) {
@@ -3020,7 +3085,7 @@ window.BES = window.BES || {};
           facingAngle: Math.round((h.facingAngle || 0) * 100) / 100,
           stunTimer: h.stunTimer > 0 ? 1 : 0, bindTimer: h.bindTimer > 0 ? 1 : 0,
           fearTimer: h.fearTimer > 0 ? 1 : 0,
-          talismanHp: h.talismanHp, talismanMaxHp: h.talismanMaxHp, isAnimal: !!h.isAnimal, imprintedNick: h.imprintedNick || "", dogWarn: !!h.dogWarn, dogDash: !!h.dogDash,
+          talismanHp: h.talismanHp, talismanMaxHp: h.talismanMaxHp, isAnimal: !!h.isAnimal, isMimic: !!h.isMimic, mimicRevealed: !!h.mimicRevealed, mimicGlitchClock: Math.round((h.mimicGlitchClock || 0) * 100) / 100, isMergedGiant: !!h.isMergedGiant, isMissionGolden: !!h.isMissionGolden, imprintedNick: h.imprintedNick || "", dogWarn: !!h.dogWarn, dogDash: !!h.dogDash,
           lungePhase: h.lungePhase || "none",
           lungeTimer: Math.round((h.lungeTimer || 0) * 100) / 100,
           lungeMaxWindup: h.lungeMaxWindup || 0.3,
@@ -3104,6 +3169,12 @@ window.BES = window.BES || {};
       b.bossGimmick = sn.b.bossGimmick || null;
       b.coreTelegraph = sn.b.coreTelegraph || 0;
       b.coreNextPos = sn.b.coreNextPos || null;
+      b.bossSubGimmick = sn.b.bossSubGimmick || null;
+      if (sn.b.arena) { b.arena.left = sn.b.arena.left; b.arena.right = sn.b.arena.right; b.arena.top = sn.b.arena.top; b.arena.bottom = sn.b.arena.bottom; }
+      b.crushing = sn.b.crushing || null;
+      b.pillarBeams = sn.b.pillarBeams || [];
+      b.mission = sn.b.mission || null;
+      b.mergeCluster = sn.b.mergeCluster || null;
       b.mirrorShield = sn.b.mirrorShield || null;
       if (sn.b.pillars && sn.b.pillars.length > 0) {
         b.pillars = sn.b.pillars.map(function (pl, idx) {

@@ -469,9 +469,10 @@ BES.Render = (function () {
     g.lineWidth = 3;
     const lx = ms.cx;
     const ly = ms.side === "S" ? (ms.y + ms.h + 13) : (ms.y - 6);
-    g.strokeText("🪞 요경(허상)", lx, ly);
-    g.fillStyle = flash ? "#ffffff" : "#c7f2ff";
-    g.fillText("🪞 요경(허상)", lx, ly);
+    const mTxt = ms.rotates ? (ms.rotWarn ? "🪞 회전 임박! ↻" : "🪞 회전 요경 ↻") : "🪞 요경(허상)";
+    g.strokeText(mTxt, lx, ly);
+    g.fillStyle = flash ? "#ffffff" : (ms.rotWarn ? "#ffe26a" : "#c7f2ff");
+    g.fillText(mTxt, lx, ly);
     g.restore();
   }
 
@@ -1116,10 +1117,30 @@ BES.Render = (function () {
       g.fill();
     }
 
-    g.fillStyle = "rgba(0,0,0,0.45)";
-    g.beginPath();
-    g.ellipse(h.x, h.y + 15 * h.scale, 13 * h.scale, 5 * h.scale, 0, 0, Math.PI * 2);
-    g.fill();
+    if (h.isMimic) {
+      // 의태 귀신: 정상 그림자 대신 발밑 보라·검은 안개 피어오름!
+      const mkGlow = getGlowSprite("mimic_mist", "rgba(145, 24, 210, 0.58)", "rgba(25, 4, 38, 0.42)");
+      g.drawImage(mkGlow, h.x - 22, h.y + 2, 44, 24);
+      if (h.mimicRevealed) {
+        g.save();
+        g.strokeStyle = "rgba(255, 58, 92, 0.92)";
+        g.lineWidth = 2.6;
+        g.beginPath(); g.arc(h.x, h.y, 22, 0, Math.PI * 2); g.stroke();
+        g.restore();
+      }
+    } else {
+      if (h.isMergedGiant) {
+        const mgGlow = getGlowSprite("giant_aura", "rgba(195, 92, 255, 0.62)", "rgba(110, 20, 180, 0.25)");
+        g.drawImage(mgGlow, h.x - 46, h.y - 46, 92, 92);
+      } else if (h.isMissionGolden) {
+        const gGlow = getGlowSprite("gold_mission", "rgba(255, 226, 106, 0.72)", "rgba(255, 168, 42, 0.28)");
+        g.drawImage(gGlow, h.x - 38, h.y - 38, 76, 76);
+      }
+      g.fillStyle = "rgba(0,0,0,0.45)";
+      g.beginPath();
+      g.ellipse(h.x, h.y + 15 * h.scale, 13 * h.scale, 5 * h.scale, 0, 0, Math.PI * 2);
+      g.fill();
+    }
 
     if (h.tauntTimer > 0 && player) {
       g.strokeStyle = "rgba(103, 214, 255, 0.45)";
@@ -1156,16 +1177,22 @@ BES.Render = (function () {
       hSx = 1 - sq; hSy = 1 + sq;
       hTilt = Math.sin((h.bobPhase || 0) * 0.7) * 0.045;
     }
+    const mimicGlitching = !!(h.isMimic && ((h.mimicGlitchClock || 0) >= 1.22));
+    const glitchJx = mimicGlitching ? (Math.sin((h.bobPhase || 0) * 45) * 4.5) : 0;
     g.save();
-    g.translate(h.x, h.y + 12 * h.scale);
+    g.translate(h.x + glitchJx, h.y + 12 * h.scale);
     g.rotate(hTilt);
     g.scale(hSx, hSy);
     if (BES.Assets && BES.Assets.getSheet(hKey)) {
       BES.Assets.drawSheetFrame(g, hKey, hFrame, -hdSz / 2, -hdSz + 10 + bob * 0.5, hdSz, hdSz);
-      if (h.hurtFlash > 0) {
+      if (h.hurtFlash > 0 || mimicGlitching) {
         g.globalCompositeOperation = "lighter";
-        g.globalAlpha = 0.72;
+        g.globalAlpha = mimicGlitching ? 0.58 : 0.72;
         BES.Assets.drawSheetFrame(g, hKey, hFrame, -hdSz / 2, -hdSz + 10 + bob * 0.5, hdSz, hdSz);
+        if (mimicGlitching) {
+          g.fillStyle = "rgba(255, 42, 92, 0.45)";
+          g.fillRect(-hdSz * 0.36, -hdSz + 12, hdSz * 0.72, hdSz * 0.78);
+        }
       }
     } else {
       const sprite = BES.Sprites.getHostageSprite(h.typeId, h.broken);
@@ -1264,6 +1291,37 @@ BES.Render = (function () {
       g.textAlign = "center";
       g.fillStyle = "#ffe26a";
       g.fillText("✨ 복주머니", h.x, by - 4);
+    }
+
+    if (h.isMimic) {
+      g.font = "900 10.5px 'Malgun Gothic', sans-serif";
+      g.textAlign = "center";
+      g.strokeStyle = "#0a0810"; g.lineWidth = 3.2;
+      if (h.mimicRevealed) {
+        g.strokeText("👹 의태 (무기 타격!)", h.x, h.y - 30 * h.scale);
+        g.fillStyle = "#ff5c77";
+        g.fillText("👹 의태 (무기 타격!)", h.x, h.y - 30 * h.scale);
+      } else if (mimicGlitching) {
+        g.strokeText("👁?", h.x, h.y - 30 * h.scale);
+        g.fillStyle = "#e28cff";
+        g.fillText("👁?", h.x, h.y - 30 * h.scale);
+      }
+    } else if (h.isMergedGiant) {
+      g.font = "900 11px 'Malgun Gothic', sans-serif";
+      g.textAlign = "center";
+      g.strokeStyle = "#0a0810"; g.lineWidth = 3.5;
+      const gTxt = "💀 거대 원혼 (부적×" + (h.talismanHp || 1) + ")";
+      g.strokeText(gTxt, h.x, h.y - 32 * h.scale);
+      g.fillStyle = "#f2b8ff";
+      g.fillText(gTxt, h.x, h.y - 32 * h.scale);
+    } else if (h.isMissionGolden) {
+      g.font = "900 11px 'Malgun Gothic', sans-serif";
+      g.textAlign = "center";
+      g.strokeStyle = "#0a0810"; g.lineWidth = 3.5;
+      const mTxt = "⭐ 황금 인질 (부적×" + (h.talismanHp || 1) + ")";
+      g.strokeText(mTxt, h.x, h.y - 32 * h.scale);
+      g.fillStyle = "#ffe26a";
+      g.fillText(mTxt, h.x, h.y - 32 * h.scale);
     }
 
     if (h.hp < h.maxHp || h.elite) {
@@ -2244,7 +2302,7 @@ BES.Render = (function () {
   function drawSealBarrierChains(g, b, state, time) {
     if (!b) return;
     const grace = C.SCALING.hostageShieldGraceCount || 3;
-    if (state && state.hostages && state.hostages.length > grace) {
+    if (b.bossGimmick !== "mirror_room" && state && state.hostages && state.hostages.length > grace) {
       g.save();
       g.strokeStyle = "rgba(184, 125, 255, 0.34)";
       g.lineWidth = 1.6;
@@ -2261,7 +2319,7 @@ BES.Render = (function () {
       g.setLineDash([]);
       g.restore();
     }
-    if (b.bossGimmick !== "seal_pillars") return;
+    if (b.bossGimmick !== "seal_pillars" && b.bossSubGimmick !== "seal_pillars") return;
     g.save();
     for (let i = 0; i < b.pillars.length; i++) {
       const pl = b.pillars[i];
@@ -2715,6 +2773,136 @@ BES.Render = (function () {
   // ---------------------------------------------------------
   // 건물 내부 전장 렌더링 (카메라 변환 + Y-Sorting + 3종 컨셉 연출 + 미니맵)
   // ---------------------------------------------------------
+  // v2.8.0 압사 전각 수축 내벽 렌더링 (안전 구역 경계선 + 안쪽 화살표 + 밀어냄 플래시)
+  function drawCrushingWalls(g, b, time) {
+    if (!b || !b.crushing || !b.crushing.active || !b.baseArena) return;
+    const B = b.baseArena;
+    const A = b.arena;
+    const cr = b.crushing;
+    const pushed = (cr.pushFlash || 0) > 0;
+    g.save();
+    g.fillStyle = pushed ? "rgba(255, 226, 106, 0.24)" : "rgba(42, 8, 18, 0.78)";
+    if (A.top > B.top) g.fillRect(B.left, B.top, B.right - B.left, A.top - B.top);
+    if (A.bottom < B.bottom) g.fillRect(B.left, A.bottom, B.right - B.left, B.bottom - A.bottom);
+    if (A.left > B.left) g.fillRect(B.left, A.top, A.left - B.left, A.bottom - A.top);
+    if (A.right < B.right) g.fillRect(A.right, A.top, B.right - A.right, A.bottom - A.top);
+
+    const pulse = 0.65 + Math.sin(time * 8) * 0.35;
+    g.strokeStyle = pushed ? "#ffe26a" : ("rgba(255, 68, 92, " + pulse.toFixed(2) + ")");
+    g.lineWidth = 4;
+    g.strokeRect(A.left, A.top, A.right - A.left, A.bottom - A.top);
+
+    g.font = "900 13px 'Malgun Gothic', sans-serif";
+    g.textAlign = "center";
+    g.fillStyle = pushed ? "#ffe26a" : "#ff6b85";
+    g.strokeStyle = "#0a0810";
+    g.lineWidth = 3;
+    const midX = (A.left + A.right) * 0.5;
+    const midY = (A.top + A.bottom) * 0.5;
+    const warnTxt = pushed ? "🧱 벽 밀어냄!" : "▼ 압사 진행 중 (벽 타격으로 밀어내기) ▼";
+    g.strokeText(warnTxt, midX, A.top + 18);
+    g.fillText(warnTxt, midX, A.top + 18);
+    g.fillText("▶", A.left + 12, midY);
+    g.fillText("◀", A.right - 12, midY);
+    g.restore();
+  }
+
+  // v2.8.0 기둥 간 저주 광선 (예고 점선 -> 붉은 고압 광선)
+  function drawPillarBeams(g, b, time) {
+    if (!b || !b.pillarBeams || b.pillarBeams.length === 0) return;
+    g.save();
+    for (let i = 0; i < b.pillarBeams.length; i++) {
+      const bm = b.pillarBeams[i];
+      if (bm.phase === "idle") continue;
+      if (bm.phase === "warn") {
+        const blink = 0.45 + Math.sin(time * 22) * 0.40;
+        g.strokeStyle = "rgba(255, 82, 118, " + blink.toFixed(2) + ")";
+        g.lineWidth = 3;
+        g.setLineDash([8, 6]);
+        g.beginPath(); g.moveTo(bm.x1, bm.y1); g.lineTo(bm.x2, bm.y2); g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = "#ff5c77";
+        g.beginPath(); g.arc(bm.x1, bm.y1, 7, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(bm.x2, bm.y2, 7, 0, Math.PI * 2); g.fill();
+      } else if (bm.phase === "active") {
+        g.strokeStyle = "rgba(255, 42, 85, 0.45)";
+        g.lineWidth = 18;
+        g.beginPath(); g.moveTo(bm.x1, bm.y1); g.lineTo(bm.x2, bm.y2); g.stroke();
+        g.strokeStyle = "#ff3b5c";
+        g.lineWidth = 8;
+        g.beginPath(); g.moveTo(bm.x1, bm.y1); g.lineTo(bm.x2, bm.y2); g.stroke();
+        g.strokeStyle = "#fff1b8";
+        g.lineWidth = 2.6;
+        g.beginPath(); g.moveTo(bm.x1, bm.y1); g.lineTo(bm.x2, bm.y2); g.stroke();
+      }
+    }
+    g.restore();
+  }
+
+  // v2.8.0 후반 돌발 미션 '붉은 촛대 3개' 렌더링
+  function drawMissionCandles(g, b, time) {
+    if (!b || !b.mission || b.mission.kind !== "candles" || !b.mission.candles) return;
+    g.save();
+    for (let i = 0; i < b.mission.candles.length; i++) {
+      const cd = b.mission.candles[i];
+      if (!cd.lit) {
+        g.fillStyle = "rgba(90, 90, 105, 0.55)";
+        g.fillRect(cd.x - 5, cd.y - 6, 10, 14);
+        continue;
+      }
+      const fl = 0.8 + Math.sin(time * 16 + i * 2) * 0.2;
+      const glow = getGlowSprite("candle_red", "rgba(255, 72, 92, 0.58)", "rgba(255, 190, 72, 0.22)");
+      g.drawImage(glow, cd.x - 36 * fl, cd.y - 36 * fl, 72 * fl, 72 * fl);
+      g.strokeStyle = "#ffe26a";
+      g.lineWidth = 2;
+      g.beginPath(); g.arc(cd.x, cd.y, 18 + Math.sin(time * 8) * 3, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = "#5c2a1e";
+      g.fillRect(cd.x - 7, cd.y + 4, 14, 6);
+      g.fillStyle = "#d92b44";
+      g.fillRect(cd.x - 4, cd.y - 8, 8, 13);
+      g.fillStyle = "#ffe26a";
+      g.beginPath(); g.ellipse(cd.x, cd.y - 13, 4.5, 7 * fl, 0, 0, Math.PI * 2); g.fill();
+      g.font = "900 10.5px 'Malgun Gothic', sans-serif";
+      g.textAlign = "center";
+      g.strokeStyle = "#0a0810"; g.lineWidth = 3;
+      g.strokeText("🕯 촛대 끄기", cd.x, cd.y - 24);
+      g.fillStyle = "#ffe26a";
+      g.fillText("🕯 촛대 끄기", cd.x, cd.y - 24);
+    }
+    g.restore();
+  }
+
+  // v2.8.0 원혼 합체 예고 소용돌이선 & 진행 링
+  function drawMergeCluster(g, b, time) {
+    if (!b || !b.mergeCluster || !b.mergeCluster.pts || b.mergeCluster.pts.length < 3) return;
+    const mc = b.mergeCluster;
+    const prog = Math.min(1, mc.timer / Math.max(0.1, mc.maxTimer || 2.5));
+    g.save();
+    g.strokeStyle = "rgba(210, 110, 255, 0.85)";
+    g.lineWidth = 2.5;
+    g.setLineDash([6, 4]);
+    g.lineDashOffset = -time * 40;
+    for (let i = 0; i < mc.pts.length; i++) {
+      g.beginPath();
+      g.moveTo(mc.pts[i].x, mc.pts[i].y);
+      g.lineTo(mc.x, mc.y);
+      g.stroke();
+    }
+    g.setLineDash([]);
+    g.strokeStyle = "#e2a6ff";
+    g.lineWidth = 3.5;
+    g.beginPath();
+    g.arc(mc.x, mc.y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+    g.stroke();
+    g.font = "900 11px 'Malgun Gothic', sans-serif";
+    g.textAlign = "center";
+    g.strokeStyle = "#0a0810"; g.lineWidth = 3.5;
+    g.strokeText("⚠ 원혼 합체 임박!", mc.x, mc.y - 32);
+    g.fillStyle = "#f2b8ff";
+    g.fillText("⚠ 원혼 합체 임박!", mc.x, mc.y - 32);
+    g.restore();
+  }
+
   function drawIndoorScene(ctx, state, time) {
     const b = state.building;
     const cam = BES.Camera.get();
@@ -2753,6 +2941,10 @@ BES.Render = (function () {
     drawVeinPulses(ctx, state.veinPulses);
     drawHazardsAndProjectiles(ctx, state, time);
     drawDrops(ctx, state.drops, time, cam);
+    drawCrushingWalls(ctx, b, time);
+    drawPillarBeams(ctx, b, time);
+    drawMissionCandles(ctx, b, time);
+    drawMergeCluster(ctx, b, time);
     drawSealBarrierChains(ctx, b, state, time);
     drawHostageDangerRings(ctx, state, time);
     drawTalismanHighlight(ctx, state, time);

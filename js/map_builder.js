@@ -100,6 +100,15 @@ BES.MapBuilder = (function () {
       }
     }
 
+    // v2.8.0 6채 이상 보스 전각 복합 기믹 (직전 3채 보스 패턴에 보조 기믹 1종 동시 결합!)
+    let bossSubGimmick = null;
+    if (isBoss && stageSpec.num >= 6) {
+      if (bossGimmick === "seal_pillars") bossSubGimmick = "rotating_mirror";
+      else if (bossGimmick === "moving_core") bossSubGimmick = "seal_pillars";
+      else if (bossGimmick === "mirror_room") bossSubGimmick = "pillar_beams";
+    }
+    const baseArena = { left: arena.left, right: arena.right, top: arena.top, bottom: arena.bottom };
+
     // 핵심 체력: 인원수에 정비례 (+ 챕터 분기 영혼의 맥 보정)
     const chHpMult = (o.chapterMod && o.chapterMod.id === "soul_rush") ? 1.10 : 1.0;
     const maxHp = Math.round(stageSpec.coreHpBase * diffCfg.coreHpMult * stageSpec.partySize * chHpMult);
@@ -152,12 +161,13 @@ BES.MapBuilder = (function () {
       eyeWinceTimer: 0
     };
 
-    // v2.7.1 일반 채(2채 이상) 확률적 1면 거울 방패 (요경 · 허상!)
+    // v2.7.1 / v2.8.0 1면 거울 방패 (요경 · 4채 이상 4초마다 회전 · 6채+ 보스 복합 지원)
     let mirrorShield = null;
-    if (!isBoss && stageSpec.num >= 2) {
-      const mirrorProb = Math.min(0.75, 0.25 + (stageSpec.num - 2) * 0.10);
+    const forceBossMirror = (bossSubGimmick === "rotating_mirror");
+    if (forceBossMirror || (!isBoss && stageSpec.num >= 2)) {
+      const mirrorProb = forceBossMirror ? 1.0 : Math.min(0.75, 0.25 + (stageSpec.num - 2) * 0.10);
       if (rng() < mirrorProb) {
-        const sides = ["N", "S", "E", "W"];
+        const sides = ["N", "E", "S", "W"];
         const side = sides[Math.floor(rng() * sides.length)];
         const off = 56;
         let mx = coreCx, my = coreCy, mw = 86, mh = 16;
@@ -171,7 +181,10 @@ BES.MapBuilder = (function () {
           x: Math.round(mx - mw / 2),
           y: Math.round(my - mh / 2),
           w: mw, h: mh,
-          hitFlash: 0
+          hitFlash: 0,
+          rotates: forceBossMirror || (stageSpec.num >= 4),
+          rotTimer: 4.0,
+          rotWarn: false
         };
       }
     }
@@ -267,21 +280,135 @@ BES.MapBuilder = (function () {
       }
     }
 
-    // v2.7.1 봉인 기둥 보스: 고정(0, 끝) 대신 전체 기둥 중 랜덤 선택!
-    if (bossGimmick === "seal_pillars" && pillars.length >= 2) {
-      const sHp = Math.max(90, Math.round(maxHp * 0.14));
+    // v2.7.1 / v2.8.0 봉인 기둥 보스 (+ 6채+ 이동 핵 복합 기믹: 보조 봉인 기둥 1개)
+    if ((bossGimmick === "seal_pillars" || bossSubGimmick === "seal_pillars") && pillars.length >= 2) {
+      const isSubSeal = (bossGimmick !== "seal_pillars");
+      const sHp = Math.max(90, Math.round(maxHp * (isSubSeal ? 0.11 : 0.14)));
       const idxs = pillars.map(function (_, i) { return i; });
       for (let i = idxs.length - 1; i > 0; i--) {
         const j = Math.floor(rng() * (i + 1));
         const tmp = idxs[i]; idxs[i] = idxs[j]; idxs[j] = tmp;
       }
-      const sealCount = Math.min(pillars.length, stageSpec.partySize >= 4 ? 3 : 2);
+      const sealCount = isSubSeal ? 1 : Math.min(pillars.length, stageSpec.partySize >= 4 ? 3 : 2);
       for (let k = 0; k < sealCount; k++) {
         const pl = pillars[idxs[k]];
         pl.sealPillar = true;
         pl.sealHp = sHp;
         pl.sealMaxHp = sHp;
         pl.sealBroken = false;
+      }
+    }
+
+    // v2.8.0 7채 이상 일반 채 및 보스 복합 기믹(pillar_beams): 기둥 간 주기적 저주 광선
+    const pillarBeams = [];
+    if (((!isBoss && stageSpec.num >= 7) || bossSubGimmick === "pillar_beams") && pillars.length >= 2) {
+      const candPairs = [];
+      for (let i = 0; i < pillars.length; i++) {
+        for (let j = i + 1; j < pillars.length; j++) {
+          const ax = pillars[i].x + pillars[i].w / 2, ay = pillars[i].y + pillars[i].h * 0.6;
+          const bx = pillars[j].x + pillars[j].w / 2, by = pillars[j].y + pillars[j].h * 0.6;
+          const d = Math.hypot(bx - ax, by - ay);
+          if (d < 150 || d > 540) continue;
+          const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+          if (Math.hypot(mx - coreCx, my - coreCy) < 70) continue;
+          candPairs.push({ i: i, j: j, x1: Math.round(ax), y1: Math.round(ay), x2: Math.round(bx), y2: Math.round(by) });
+        }
+      }
+      for (let k = candPairs.length - 1; k > 0; k--) {
+        const rj = Math.floor(rng() * (k + 1));
+        const tmp = candPairs[k]; candPairs[k] = candPairs[rj]; candPairs[rj] = tmp;
+      }
+      const maxBeams = (stageSpec.num >= 10 || bossSubGimmick === "pillar_beams") ? 2 : 1;
+      for (let k = 0; k < Math.min(maxBeams, candPairs.length); k++) {
+        const pr = candPairs[k];
+        pillarBeams.push({
+          x1: pr.x1, y1: pr.y1, x2: pr.x2, y2: pr.y2,
+          phase: "idle",
+          timer: 2.8 + k * 1.6,
+          hitCd: 0
+        });
+      }
+    }
+
+    // v2.8.0 6채 이상 일반 채 확률적 '압사 전각' (사방 내벽 수축 · 벽 타격으로 밀어내기 · 최소 안전통로 보장)
+    let crushing = null;
+    if (!isBoss && stageSpec.num >= 6 && rng() < 0.40) {
+      let maxInX = Math.min(145, Math.floor((innerW - 560) * 0.42));
+      let maxInY = Math.min(92, Math.floor((innerH - 350) * 0.42));
+      for (let pi = 0; pi < pillars.length; pi++) {
+        const pl = pillars[pi];
+        maxInX = Math.min(maxInX, (pl.x - arena.left) - 56, (arena.right - (pl.x + pl.w)) - 56);
+        maxInY = Math.min(maxInY, (pl.y - arena.top) - 48, (arena.bottom - (pl.y + pl.h)) - 54);
+      }
+      maxInX = Math.min(maxInX, (coreCx - 44 - arena.left) - 105, (arena.right - (coreCx + 44)) - 105);
+      maxInY = Math.min(maxInY, (coreCy - 44 - arena.top) - 90, (arena.bottom - (coreCy + 44)) - 95);
+      if (maxInX >= 34 && maxInY >= 24) {
+        crushing = {
+          active: true,
+          insetX: 0,
+          insetY: 0,
+          maxInsetX: Math.round(maxInX),
+          maxInsetY: Math.round(maxInY),
+          speedX: 4.8 + Math.min(2.6, (stageSpec.num - 6) * 0.35),
+          speedY: 3.1 + Math.min(1.8, (stageSpec.num - 6) * 0.22),
+          pushFlash: 0
+        };
+      }
+    }
+
+    // v2.8.0 5채 이상 확률적 후반 돌발 미션 (붉은 촛대 3개 끄기 / 폭주 황금 인질)
+    let mission = null;
+    if (stageSpec.num >= 5 && rng() < 0.65) {
+      if (rng() < 0.55) {
+        const candles = [];
+        const padX = 115, padY = 92;
+        for (let ci = 0; ci < 3; ci++) {
+          let spot = null;
+          for (let tries = 0; tries < 50; tries++) {
+            const rx = Math.round(arena.left + padX + rng() * Math.max(80, innerW - padX * 2));
+            const ry = Math.round(arena.top + padY + rng() * Math.max(80, innerH - padY * 2));
+            if (Math.hypot(rx - coreCx, ry - coreCy) < 130) continue;
+            if (Math.hypot(rx - cx, ry - (arena.bottom - 58)) < 110) continue;
+            let clash = false;
+            for (let pi = 0; pi < pillars.length; pi++) {
+              const pl = pillars[pi];
+              if (Math.hypot(rx - (pl.x + pl.w / 2), ry - (pl.y + pl.h * 0.65)) < 68) { clash = true; break; }
+            }
+            if (clash) continue;
+            for (let k = 0; k < candles.length; k++) {
+              if (Math.hypot(rx - candles[k].x, ry - candles[k].y) < 150) { clash = true; break; }
+            }
+            if (clash) continue;
+            spot = { x: rx, y: ry, lit: true, r: 18 };
+            break;
+          }
+          if (!spot) {
+            const ang = (Math.PI * 2 * ci) / 3 + 0.4;
+            spot = {
+              x: Math.round(Math.max(arena.left + 95, Math.min(arena.right - 95, coreCx + Math.cos(ang) * 195))),
+              y: Math.round(Math.max(arena.top + 85, Math.min(arena.bottom - 105, coreCy + Math.sin(ang) * 140))),
+              lit: true, r: 18
+            };
+          }
+          candles.push(spot);
+        }
+        mission = {
+          kind: "candles",
+          status: "active",
+          timer: 15.0,
+          maxTimer: 15.0,
+          candles: candles,
+          doneCount: 0,
+          totalCount: 3
+        };
+      } else {
+        mission = {
+          kind: "golden_hostage",
+          status: "pending",
+          spawnDelay: 2.2,
+          timer: 16.0,
+          maxTimer: 16.0
+        };
       }
     }
 
@@ -363,6 +490,15 @@ BES.MapBuilder = (function () {
       worldW: worldW,
       worldH: worldH,
       arena: arena,
+      baseArena: baseArena,
+      bossSubGimmick: bossSubGimmick,
+      pillarBeams: pillarBeams,
+      crushing: crushing,
+      mission: mission,
+      missionScoreMult: 1.0,
+      mimicSpawned: 0,
+      mimicDelayTimer: (stageSpec.num >= 3) ? (3.2 + rng() * 3.0) : 9999,
+      mergeCluster: null,
       cx: cx,
       cy: cy,
       hallRect: { left: arena.left + 112, right: arena.right - 112, top: arena.top + 88, bottom: arena.bottom - 88 },

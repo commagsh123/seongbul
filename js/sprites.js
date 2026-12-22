@@ -346,7 +346,7 @@ BES.Sprites = (function () {
 
     const W = b.worldW;
     const H = b.worldH;
-    const A = b.arena;
+    const A = b.baseArena || b.arena;
     const P = b.concept.palette;
     const obj = makeCanvas(W, H);
     const g = obj.g;

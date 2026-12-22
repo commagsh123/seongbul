@@ -157,11 +157,195 @@ BES.Entities = (function () {
     if (!state || !state.hostages) return 0;
     let nonAnimalCount = 0;
     for (let i = 0; i < state.hostages.length; i++) {
-      if (!state.hostages[i].isAnimal) nonAnimalCount++;
+      const h = state.hostages[i];
+      if (!h.isAnimal && !h.isMimic && !h.isMissionGolden && h.role !== "lucky") nonAnimalCount++;
     }
     const excess = nonAnimalCount - (C.SCALING.hostageShieldGraceCount || 0);
     if (excess <= 0) return 0;
     return Math.min(C.SCALING.hostageShieldMax, excess * C.SCALING.hostageShieldPerUnit);
+  }
+
+  // v2.8.0 노데스 연승 광기 보정 (2연승부터 활성 · 최대 8연승 스케일)
+  function getStreakBonus(state) {
+    const st = (state && state.streak) ? state.streak : 0;
+    if (st < 2) return { active: false, streak: st, aspdMult: 1, spdMult: 1, scoreMult: 1, enemySpdMult: 1 };
+    const k = Math.min(8, st);
+    return {
+      active: true,
+      streak: st,
+      aspdMult: 1 + k * 0.04,
+      spdMult: 1 + k * 0.025,
+      scoreMult: 1 + k * 0.10,
+      enemySpdMult: 1 + k * 0.035
+    };
+  }
+
+  // v2.8.0 장비 +5강 초월 각성 판정
+  function isWeaponTranscended(p) {
+    return !!(p && p.equip && p.equip.weaponOwned && p.equip.weaponLevel >= 5 && isUsingSpecialWeapon(p));
+  }
+  function isShieldTranscended(p) {
+    return !!(p && p.equip && p.equip.shieldLevel >= 5);
+  }
+
+  // +5강 초월 방패: 완전방어 발동 시 주변 인질 1명 자동 성불!
+  function triggerShieldTranscendExorcise(state, p) {
+    if (!isShieldTranscended(p) || !state.hostages || state.hostages.length === 0) return;
+    let bestIdx = -1, bestD = 230;
+    for (let i = 0; i < state.hostages.length; i++) {
+      const h = state.hostages[i];
+      if (h.isMimic || h.role === "lucky" || h.isMissionGolden) continue;
+      const d = dist(p.x, p.y, h.x, h.y);
+      if (d < bestD) { bestD = d; bestIdx = i; }
+    }
+    if (bestIdx !== -1) {
+      const targetH = state.hostages[bestIdx];
+      state.beams.push({ x1: p.x, y1: p.y, x2: targetH.x, y2: targetH.y, color: "#ffe26a", life: 0.42, maxLife: 0.42, width: 4 });
+      exorciseHostage(state, targetH, bestIdx, "✨ 초월 방패 성불!", true, true, false, p.pid);
+    }
+  }
+
+  // v2.8.0 돌발 미션(폭주 황금 인질) 성공 보상: 보유 장비 +1강 즉시 강화!
+  function grantMissionEquipUpgrade(state, actorP) {
+    const p = actorP || state.player;
+    if (!p || !p.equip) return;
+    const eqCls = C.EQUIPMENT && C.EQUIPMENT[p.classId];
+    if (!eqCls) return;
+    const maxEnh = C.EQUIPMENT.maxEnhance || 5;
+    let msg = "";
+    if (!p.equip.weaponOwned) {
+      p.equip.weaponOwned = true;
+      p.equip.weaponLevel = 0;
+      p.equip.activeWeapon = "special";
+      if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.weapon.id, 0);
+      msg = "⭐ 돌발 미션 성공! [" + eqCls.weapon.name + "] 획득!";
+    } else if (p.equip.weaponLevel < maxEnh) {
+      p.equip.weaponLevel += 1;
+      if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.weapon.id, p.equip.weaponLevel);
+      msg = "⭐ 돌발 미션 성공! [" + eqCls.weapon.name + " +" + p.equip.weaponLevel + "] 강화!";
+    } else if (p.equip.shieldLevel < 0) {
+      p.equip.shieldLevel = 0;
+      if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.shield.id, 0);
+      recalcPlayerStats(p, p.upgrades || state.upgrades, state.hiddenBuffStacks, p.relics || state.relics, p.passives || state.passives);
+      msg = "⭐ 돌발 미션 성공! [" + eqCls.shield.name + "] 획득!";
+    } else if (p.equip.shieldLevel < maxEnh) {
+      p.equip.shieldLevel += 1;
+      if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.shield.id, p.equip.shieldLevel);
+      recalcPlayerStats(p, p.upgrades || state.upgrades, state.hiddenBuffStacks, p.relics || state.relics, p.passives || state.passives);
+      msg = "⭐ 돌발 미션 성공! [" + eqCls.shield.name + " +" + p.equip.shieldLevel + "] 강화!";
+    } else {
+      p.soulStones += 15;
+      state.stats.stageScore += 500;
+      state.stats.totalScore += 500;
+      msg = "⭐ 돌발 미션 성공! 장비 만강 보상: 영혼석 +15 · 공적 +500!";
+    }
+    if (BES.Audio.equipAcquireFanfare) BES.Audio.equipAcquireFanfare();
+    else BES.Audio.allExorcised();
+    emitNetSfx(state, "equipAcquireFanfare");
+    addFloatText(state, p.x, p.y - 54, msg, "#ffe26a", true);
+    if (state.onToast) state.onToast(msg);
+  }
+
+  // v2.8.0 돌발 미션(붉은 촛대) 끄기 처리
+  function extinguishMissionCandle(state, candle) {
+    const b = state.building;
+    if (!b || !b.mission || b.mission.kind !== "candles" || b.mission.status !== "active" || !candle || !candle.lit) return;
+    candle.lit = false;
+    b.mission.doneCount = (b.mission.doneCount || 0) + 1;
+    BES.Audio.pickup();
+    addBurst(state, candle.x, candle.y, "#ff5c77", 14);
+    state.rings.push({ x: candle.x, y: candle.y, r: 8, maxR: 52, color: "#ffe26a", life: 0.34, maxLife: 0.34 });
+    addFloatText(state, candle.x, candle.y - 24, "🕯 촛대 끔! (" + b.mission.doneCount + "/3)", "#ffe26a", true);
+    if (b.mission.doneCount >= b.mission.totalCount) {
+      b.mission.status = "done";
+      b.missionScoreMult = 1.5;
+      const diffCap = (C.DIFFICULTIES[state.diffId] && C.DIFFICULTIES[state.diffId].stageTimeLimit) || C.STAGE_TIME_LIMIT;
+      state.stageTimeLeft = Math.min(diffCap, state.stageTimeLeft + 8.0);
+      BES.Audio.allExorcised();
+      emitNetSfx(state, "allExorcised");
+      addShake(state, 5);
+      addFloatText(state, b.core.cx, b.core.cy - 86, "🕯 돌발 미션 성공! 공적 ×1.5 · +8초!", "#ffe26a", true);
+      if (state.onToast) state.onToast("🕯 붉은 촛대 3개 소등 성공! 이번 채 공적 ×1.5 & 정화 시간 +8초!");
+    }
+  }
+
+  // v2.8.0 의태 귀신(가짜 인질) 소환 & 퇴치 (무기 직타 처치 · 업보 없음 · 부적 튕김 환급)
+  function spawnMimicGhost(state) {
+    const b = state.building;
+    if (!b || b.hp <= 0) return null;
+    const A = b.arena;
+    const disguises = ["melee1", "melee2", "ranged1"];
+    const typeId = disguises[Math.floor(Math.random() * disguises.length)];
+    const def = C.HOSTAGE_TYPES[typeId] || C.HOSTAGE_TYPES.melee1;
+    const stageScale = 1 + Math.max(0, b.stageNum - 1) * 0.14;
+    let sx = b.cx, sy = b.cy;
+    for (let tries = 0; tries < 24; tries++) {
+      const rx = A.left + 68 + Math.random() * Math.max(80, (A.right - A.left) - 136);
+      const ry = A.top + 64 + Math.random() * Math.max(80, (A.bottom - A.top) - 140);
+      if (Math.hypot(rx - b.core.cx, ry - b.core.cy) < 110) continue;
+      if (state.player && Math.hypot(rx - state.player.x, ry - state.player.y) < 155) continue;
+      sx = rx; sy = ry; break;
+    }
+    const maxHp = Math.round(def.hp * 1.35 * stageScale);
+    const h = {
+      id: ++state.nextEntityId,
+      typeId: typeId,
+      name: "의태 귀신",
+      role: "melee",
+      elite: false,
+      broken: false,
+      isMimic: true,
+      mimicRevealed: false,
+      mimicGlitchClock: Math.random() * 1.5,
+      scale: 1.04,
+      x: sx, y: sy, r: 15,
+      hp: maxHp, maxHp: maxHp,
+      atk: Math.round(def.atk * 1.15 * stageScale),
+      def: 2,
+      spd: computeHostageSpeed(state, def.spd * 1.06, typeId, false),
+      aspd: def.aspd,
+      reach: def.reach,
+      score: 320, exp: 38, soulValue: 2,
+      attackCd: 0.9, contactCd: 0, aiTimer: 0.5, flankSign: 1, flanker: true,
+      lungePhase: "none", lungeTimer: 0, lungeMaxWindup: C.SCALING.meleeLungeWindup,
+      lungeVx: 0, lungeVy: 0, lungeTargetX: sx, lungeTargetY: sy,
+      chargeTimer: 0, chargeMax: C.SCALING.rangedChargeTime, chargeAimX: 0, chargeAimY: 0,
+      stunTimer: 0, bindTimer: 0, fearTimer: 0, knockVx: 0, knockVy: 0,
+      tauntTimer: 0, confused: false, facingAngle: Math.PI / 2,
+      enraged: false, enrageTimer: 0, fleeTimer: 0, hurtFlash: 0,
+      bobPhase: Math.random() * 6.28, animTime: 0,
+      talismanHp: 1, talismanMaxHp: 1, sealBreakEnrageTimer: 0
+    };
+    state.hostages.push(h);
+    state.rings.push({ x: sx, y: sy, r: 8, maxR: 46, color: "#ff3b5c", life: 0.36, maxLife: 0.36 });
+    addBurst(state, sx, sy, "#b84dff", 12);
+    return h;
+  }
+
+  function killMimicGhost(state, h, idx, actorPid) {
+    state.hostages.splice(idx, 1);
+    if (BES.Audio.eliteExorcise) BES.Audio.eliteExorcise(); else BES.Audio.gearBreak();
+    emitNetSfx(state, "eliteExorcise");
+    addHitstop(state, 0.042);
+    addShake(state, 7);
+    state.stats.stageScore += 320;
+    state.stats.totalScore += 320;
+    const ms = ensureMStats(findPlayerByPid(state, actorPid));
+    if (ms) ms.exorcised += 1;
+    gainExp(state, 38);
+    spawnDrop(state, "soul", h.x, h.y, 2);
+    state.rings.push({ x: h.x, y: h.y, r: 10, maxR: 210, color: "#ff4d6d", life: 0.45, maxLife: 0.45 });
+    addBurst(state, h.x, h.y, "#ff3b5c", 22);
+    addBurst(state, h.x, h.y, "#ffe26a", 14);
+    for (let i = 0; i < state.hostages.length; i++) {
+      const oh = state.hostages[i];
+      if (dist(h.x, h.y, oh.x, oh.y) <= 210) {
+        oh.stunTimer = Math.max(oh.stunTimer, 1.8);
+        oh.lungePhase = "none";
+        oh.chargeTimer = 0;
+      }
+    }
+    addFloatText(state, h.x, h.y - 30, "👹 의태 귀신 퇴치! 주변 인질 기절!", "#ffe26a", true);
   }
 
   // ---------------------------------------------------------
@@ -385,10 +569,11 @@ BES.Entities = (function () {
 
     const progFactor = sc.stage1BaseSpdRatio + stageIdx * sc.stageSpdStep + entryLvAdd * sc.entryLevelSpdStep;
     const chSpdMult = (state.chapterMod && state.chapterMod.id === "tal_rich") ? 1.06 : 1.0;
-    const rawSpd = baseSpd * progFactor * diff.enemySpdMult * conceptSpd * chSpdMult * (elite ? 1.10 : 1.0);
+    const stB = getStreakBonus(state);
+    const rawSpd = baseSpd * progFactor * diff.enemySpdMult * conceptSpd * chSpdMult * stB.enemySpdMult * (elite ? 1.10 : 1.0);
     const pEffSpd = getPlayerEffectiveSpd(state);
     const isFast = elite || typeId === "melee4";
-    const cap = pEffSpd * (isFast ? sc.fastSpdCapRatio : sc.normalSpdCapRatio);
+    const cap = pEffSpd * (isFast ? sc.fastSpdCapRatio : sc.normalSpdCapRatio) * (stB.active ? 1.08 : 1.0);
     return Math.round(Math.min(rawSpd, cap));
   }
 
@@ -717,6 +902,7 @@ BES.Entities = (function () {
         }
       }
       addFloatText(state, p.x, p.y - 32, "🛡 금강 가사 방어!", "#ff9d47", true);
+      triggerShieldTranscendExorcise(state, p);
       return;
     }
 
@@ -739,6 +925,7 @@ BES.Entities = (function () {
         }
       }
       addFloatText(state, p.x, p.y - 32, "🛡 호신 등패 방어!", "#59d99b", true);
+      triggerShieldTranscendExorcise(state, p);
       return;
     }
 
@@ -1077,6 +1264,15 @@ BES.Entities = (function () {
         if (animalSlot.firstDropDone) allowSoulDrop = false;
         else animalSlot.firstDropDone = true;
       }
+      if (h.isMergedGiant) {
+        bonusSec = 6.0;
+        soulDropVal = Math.max(soulDropVal, 6);
+        finalLabel = "💀 거대 원혼 성불!";
+      }
+      if (h.isMissionGolden && state.building && state.building.mission && state.building.mission.kind === "golden_hostage" && state.building.mission.status === "active") {
+        state.building.mission.status = "done";
+        grantMissionEquipUpgrade(state, findPlayerByPid(state, actorPid));
+      }
       if (allowSoulDrop) {
         if (state.chapterMod && state.chapterMod.id === "soul_rush") soulDropVal += 1;
         spawnDrop(state, "soul", h.x, h.y, soulDropVal);
@@ -1138,6 +1334,17 @@ BES.Entities = (function () {
   // ---------------------------------------------------------
   function hitHostageByWeapon(state, h, idx, rawDmg, actorPid) {
     if (h && (h.isAnimal || h.immunePhysical)) return;
+    if (h && h.isMimic) {
+      h.mimicRevealed = true;
+      const mdmg = Math.max(2, Math.round(rawDmg));
+      h.hp -= mdmg;
+      h.hurtFlash = 0.22;
+      if (BES.Audio.coreHit) BES.Audio.coreHit(false); else BES.Audio.slash();
+      addBurst(state, h.x, h.y, "#ff4d6d", 8);
+      addFloatText(state, h.x, h.y - 22, "👹 의태 -" + mdmg, "#ff85a1", false);
+      if (h.hp <= 0) killMimicGhost(state, h, idx, actorPid);
+      return;
+    }
     const dmg = Math.max(1, Math.round(rawDmg - h.def * 0.5));
     h.hp -= dmg;
     h.hurtFlash = 0.2;
@@ -1223,7 +1430,8 @@ BES.Entities = (function () {
     }
 
     if (h.hp <= 0) {
-      exorciseHostage(state, h, idx, "📿 파계 성불!", true, true, false);
+      if (h.isMimic) killMimicGhost(state, h, idx, p ? p.pid : null);
+      else exorciseHostage(state, h, idx, "📿 파계 성불!", true, true, false);
     }
   }
 
@@ -1400,7 +1608,7 @@ BES.Entities = (function () {
     const atkBonusMult = isLastStand ? 1.20 : 1.0;
 
     const isSealPillarActive = (part.kind === "pillar" && part.sealPillar && !part.sealBroken);
-    const hasActiveSeal = (b.bossGimmick === "seal_pillars") && b.pillars.some(function (pl) { return pl.sealPillar && !pl.sealBroken; });
+    const hasActiveSeal = (b.bossGimmick === "seal_pillars" || b.bossSubGimmick === "seal_pillars") && b.pillars.some(function (pl) { return pl.sealPillar && !pl.sealBroken; });
     const basePartMult = (part.kind === "core" || isSealPillarActive) ? 1.0 : ((p.wallDmgMult || 0.05) * (0.6 + Math.random() * 0.4));
     const critMult = isCrit ? (p.critDmgMult || 1.45) : 1.0;
     let totalMult = basePartMult * critMult * atkBonusMult;
@@ -1544,6 +1752,20 @@ BES.Entities = (function () {
         }
       } else {
         addFloatText(state, hitX, hitY - 12, finalDmg + (part.kind === "pillar" ? " (기둥)" : " (내벽)"), "#bdb6c9", false);
+        // v2.8.0 압사 전각 대응: 내벽을 타격하면 수축하던 벽을 뒤로 밀어냄!
+        if (part.kind === "wall" && b.crushing && b.crushing.active && (b.crushing.insetX > 1 || b.crushing.insetY > 1)) {
+          b.crushing.insetX = Math.max(0, b.crushing.insetX - 26);
+          b.crushing.insetY = Math.max(0, b.crushing.insetY - 17);
+          b.crushing.pushFlash = 0.45;
+          if (b.baseArena) {
+            b.arena.left = Math.round(b.baseArena.left + b.crushing.insetX);
+            b.arena.right = Math.round(b.baseArena.right - b.crushing.insetX);
+            b.arena.top = Math.round(b.baseArena.top + b.crushing.insetY);
+            b.arena.bottom = Math.round(b.baseArena.bottom - b.crushing.insetY);
+          }
+          state.rings.push({ x: hitX, y: hitY, r: 8, maxR: 62, color: "#ffe26a", life: 0.34, maxLife: 0.34 });
+          addFloatText(state, hitX, hitY - 28, "🧱 내벽 밀어냄!", "#ffe26a", true);
+        }
       }
 
       // 패시브 '장인 정신' 보유 시 벽/기둥 타격에서도 5% 확률로 부적 드랍!
@@ -1779,7 +2001,8 @@ BES.Entities = (function () {
     const swiftMult = p.swiftAspdTimer > 0 ? 1.20 : 1.0;
     const feverAspd = p.feverTimer > 0 ? 1.35 : 1.0;
     const rapidFocusMult = (p.classId === "gunner" && p.isFocused && BES.Systems.hasPassive(state.passives, "rapid_focus")) ? 1.25 : 1.0;
-    const effAspd = p.aspd * (1 - b.stageSpec.reloadSlow) * galeMult * swiftMult * feverAspd * rapidFocusMult;
+    const stBonus = getStreakBonus(state);
+    const effAspd = p.aspd * (1 - b.stageSpec.reloadSlow) * galeMult * swiftMult * feverAspd * rapidFocusMult * stBonus.aspdMult;
 
     const isLastStand = BES.Systems.hasPassive(state.passives, "last_stand") && (p.hp / p.maxHp <= 0.40);
     const isUrgent = state.stageTimeLeft <= C.URGENT_STAGE_SEC;
@@ -1898,6 +2121,37 @@ BES.Entities = (function () {
         ? (b.incense && !b.incense.used && pointToSegDist(b.incense.x, b.incense.y, p.x, p.y, tipX, tipY) <= 18 + b.incense.r)
         : (b.incense && !b.incense.used && dist(slashX, slashY, b.incense.x, b.incense.y) <= (useSwordSoul ? 48 : 38) + b.incense.r);
       if (hitIncense) triggerForbiddenIncense(state);
+      if (b.mission && b.mission.kind === "candles" && b.mission.status === "active") {
+        for (let ci = 0; ci < b.mission.candles.length; ci++) {
+          const cd = b.mission.candles[ci];
+          if (!cd.lit) continue;
+          const hitCd = useSpear
+            ? (pointToSegDist(cd.x, cd.y, p.x, p.y, tipX, tipY) <= 18 + cd.r)
+            : (dist(slashX, slashY, cd.x, cd.y) <= (useSwordSoul ? 48 : 38) + cd.r);
+          if (hitCd) extinguishMissionCandle(state, cd);
+        }
+      }
+      // v2.8.0 퇴마 장창 +5강 초월 각성: 창끝 충격파 폭발 (핵·봉인기둥·의태귀신 추가 +35% · 인질 오폭 없음)
+      if (useSpear && isWeaponTranscended(p)) {
+        const swDmg = Math.max(4, Math.round(effAtk * 0.35));
+        state.rings.push({ x: tipX, y: tipY, r: 10, maxR: 88, color: "#ffe26a", life: 0.30, maxLife: 0.30 });
+        addBurst(state, tipX, tipY, "#7cf2c8", 10);
+        if (!isMeleeBlockedByMirror(b, p, true, tipX, tipY, tipX, tipY, 88) && circleHitsRect(tipX, tipY, 84, b.core)) {
+          hitBuildingPart(state, b.core, swDmg, tipX, tipY, true, p.pid);
+        }
+        for (let pi = 0; pi < b.pillars.length; pi++) {
+          const pl = b.pillars[pi];
+          if (pl.sealPillar && !pl.sealBroken && circleHitsRect(tipX, tipY, 84, getPillarHitbox(pl))) {
+            hitBuildingPart(state, pl, swDmg, pl.x + pl.w / 2, pl.y + pl.h / 2, true, p.pid);
+          }
+        }
+        for (let hi = state.hostages.length - 1; hi >= 0; hi--) {
+          const hh = state.hostages[hi];
+          if (hh.isMimic && dist(tipX, tipY, hh.x, hh.y) <= 88 + hh.r) {
+            hitHostageByWeapon(state, hh, hi, swDmg, p.pid);
+          }
+        }
+      }
 
       if (b.mirrorClones && b.mirrorClones.length > 0) {
         for (let ci = 0; ci < b.mirrorClones.length; ci++) {
@@ -1955,7 +2209,9 @@ BES.Entities = (function () {
           }
         }
         if (hitH) {
-          if (p.feverTimer > 0) {
+          if (h.isMimic) {
+            hitHostageByWeapon(state, h, i, effAtk, p.pid);
+          } else if (p.feverTimer > 0) {
             h.knockVx = Math.cos(ang) * 260; h.knockVy = Math.sin(ang) * 260;
           } else if (h.role === "shield" && !h.broken && h.stunTimer <= 0 && h.bindTimer <= 0 && Math.abs(angleDiff(Math.atan2(p.y - h.y, p.x - h.x), h.facingAngle)) < 1.13) {
             BES.Audio.shieldBlock();
@@ -1994,25 +2250,38 @@ BES.Entities = (function () {
       }
 
       // 범종/향로 상호작용은 보조 역할로 허용
-      const reach = useMoktak ? (92 + (usePower ? 24 : 0)) : (C.CLASSES.monk.base.range + (usePower ? 14 : 0));
+      const mokTrans = useMoktak && isWeaponTranscended(p);
+      const reach = useMoktak ? ((mokTrans ? 120 : 92) + (usePower ? 24 : 0)) : (C.CLASSES.monk.base.range + (usePower ? 14 : 0));
       const punchX = p.x + Math.cos(p.aimAngle) * (useMoktak ? 24 : 32);
       const punchY = p.y + Math.sin(p.aimAngle) * (useMoktak ? 24 : 32);
       if (b.bell && !b.bell.rung && dist(punchX, punchY, b.bell.x, b.bell.y) <= reach * 0.7 + b.bell.r) ringBronzeBell(state);
       if (b.incense && !b.incense.used && dist(punchX, punchY, b.incense.x, b.incense.y) <= reach * 0.7 + b.incense.r) triggerForbiddenIncense(state);
+      if (b.mission && b.mission.kind === "candles" && b.mission.status === "active") {
+        for (let ci = 0; ci < b.mission.candles.length; ci++) {
+          const cd = b.mission.candles[ci];
+          if (cd.lit && dist(punchX, punchY, cd.x, cd.y) <= reach * 0.8 + cd.r) extinguishMissionCandle(state, cd);
+        }
+      }
 
       let hitCount = 0;
       if (useMoktak) {
-        // 추가 무기 [퇴마 목탁]: 근접 범위(반경 92px) 내 모든 인질 동시 성불 타격 + 짧은 경직!
-        state.rings.push({ x: p.x, y: p.y, r: 12, maxR: reach, color: isCrit ? "#ffe26a" : "#f5b841", life: 0.26, maxLife: 0.26 });
+        // 추가 무기 [퇴마 목탁]: 근접 범위 내 모든 인질 동시 성불 타격 + 경직 (+5 초월: 범위 120 · 경직 0.85초 · 파티 이속 버프)
+        state.rings.push({ x: p.x, y: p.y, r: 12, maxR: reach, color: mokTrans ? "#ffe26a" : (isCrit ? "#ffe26a" : "#f5b841"), life: 0.28, maxLife: 0.28 });
         for (let i = state.hostages.length - 1; i >= 0; i--) {
           const h = state.hostages[i];
           if (dist(p.x, p.y, h.x, h.y) <= reach + h.r) {
-            h.stunTimer = Math.max(h.stunTimer, 0.35);
+            h.stunTimer = Math.max(h.stunTimer, mokTrans ? 0.85 : 0.35);
             const pushAng = Math.atan2(h.y - p.y, h.x - p.x);
             h.knockVx = Math.cos(pushAng) * 140;
             h.knockVy = Math.sin(pushAng) * 140;
             hitHostageByMonk(state, h, i, effAtk, isCrit);
             hitCount++;
+          }
+        }
+        if (mokTrans && hitCount > 0) {
+          const team = state.isMulti ? getAlivePlayers(state) : [p];
+          for (let ti = 0; ti < team.length; ti++) {
+            team[ti].vanguardTimer = Math.max(team[ti].vanguardTimer || 0, 2.5);
           }
         }
       } else {
@@ -2108,6 +2377,7 @@ BES.Entities = (function () {
           kind: "bullet",
           silver: isSilver,
           shotgun: useShotgun,
+          shotgunTrans: useShotgun && isWeaponTranscended(p),
           focused: !!p.isFocused,
           x: bx + Math.cos(ang) * (useShotgun ? 4 : bi * 6),
           y: by + Math.sin(ang) * (useShotgun ? 4 : bi * 6),
@@ -2458,7 +2728,8 @@ BES.Entities = (function () {
       for (let i = state.hostages.length - 1; i >= 0; i--) {
         const h = state.hostages[i];
         if (dist(p.x, p.y, h.x, h.y) <= radius) {
-          exorciseHostage(state, h, i, "대성불진!", false, true);
+          if (h.isMimic) killMimicGhost(state, h, i, p.pid);
+          else exorciseHostage(state, h, i, "대성불진!", false, true);
           count++;
         }
       }
@@ -2864,6 +3135,241 @@ BES.Entities = (function () {
       }
     }
     if (b.mirrorShield && b.mirrorShield.hitFlash > 0) b.mirrorShield.hitFlash = Math.max(0, b.mirrorShield.hitFlash - dt);
+    // v2.8.0 4채 이상(및 6채+ 보스 복합) 회전 요경: 4초마다 시계 방향 90도 회전!
+    if (b.mirrorShield && b.mirrorShield.rotates && b.hp > 0) {
+      const ms = b.mirrorShield;
+      ms.rotTimer = (ms.rotTimer !== undefined ? ms.rotTimer : 4.0) - dt;
+      ms.rotWarn = ms.rotTimer <= 0.85;
+      if (ms.rotTimer <= 0) {
+        ms.rotTimer = 4.0;
+        ms.rotWarn = false;
+        const order = ["N", "E", "S", "W"];
+        const nextSide = order[(order.indexOf(ms.side) + 1) % 4];
+        const off = 56;
+        let mx = b.core.cx, my = b.core.cy, mw = 86, mh = 16;
+        if (nextSide === "N") { my = b.core.cy - off; mw = 86; mh = 16; }
+        else if (nextSide === "S") { my = b.core.cy + off; mw = 86; mh = 16; }
+        else if (nextSide === "W") { mx = b.core.cx - off; mw = 16; mh = 86; }
+        else { mx = b.core.cx + off; mw = 16; mh = 86; }
+        ms.side = nextSide; ms.cx = mx; ms.cy = my;
+        ms.x = Math.round(mx - mw / 2); ms.y = Math.round(my - mh / 2);
+        ms.w = mw; ms.h = mh;
+        state.rings.push({ x: ms.cx, y: ms.cy, r: 8, maxR: 48, color: "#8ae8ff", life: 0.28, maxLife: 0.28 });
+        addFloatText(state, ms.cx, ms.cy - 22, "🪞 요경 회전!", "#8ae8ff", false);
+      }
+    }
+    // v2.8.0 6채 이상 압사 전각: 사방 내벽 서서히 수축 (내벽 타격 시 밀어냄)
+    if (b.crushing && b.crushing.active && b.hp > 0) {
+      const cr = b.crushing;
+      if (cr.pushFlash > 0) cr.pushFlash = Math.max(0, cr.pushFlash - dt);
+      cr.insetX = Math.min(cr.maxInsetX, cr.insetX + cr.speedX * dt);
+      cr.insetY = Math.min(cr.maxInsetY, cr.insetY + cr.speedY * dt);
+      if (b.baseArena) {
+        A.left = Math.round(b.baseArena.left + cr.insetX);
+        A.right = Math.round(b.baseArena.right - cr.insetX);
+        A.top = Math.round(b.baseArena.top + cr.insetY);
+        A.bottom = Math.round(b.baseArena.bottom - cr.insetY);
+      }
+    }
+    // v2.8.0 7채 이상 기둥 간 저주 광선 점멸 (idle -> warn -> active)
+    if (b.pillarBeams && b.pillarBeams.length > 0 && b.hp > 0) {
+      const bTgts = state.isMulti ? getAlivePlayers(state) : [p];
+      for (let bi = 0; bi < b.pillarBeams.length; bi++) {
+        const bm = b.pillarBeams[bi];
+        if (bm.hitCd > 0) bm.hitCd = Math.max(0, bm.hitCd - dt);
+        bm.timer -= dt;
+        if (bm.phase === "idle" && bm.timer <= 0) {
+          bm.phase = "warn";
+          bm.timer = 1.3;
+        } else if (bm.phase === "warn" && bm.timer <= 0) {
+          bm.phase = "active";
+          bm.timer = 2.0;
+          if (BES.Audio.bossHazardBlast) BES.Audio.bossHazardBlast();
+        } else if (bm.phase === "active") {
+          if (bm.hitCd <= 0) {
+            for (let ti = 0; ti < bTgts.length; ti++) {
+              const tp = bTgts[ti];
+              if (!tp || tp.dead) continue;
+              if (pointToSegDist(tp.x, tp.y, bm.x1, bm.y1, bm.x2, bm.y2) <= tp.r + 7) {
+                bm.hitCd = 0.65;
+                damagePlayer(state, Math.round(15 + b.stageNum * 1.4), "기둥 저주 광선", 0, (bm.x1 + bm.x2) * 0.5, (bm.y1 + bm.y2) * 0.5, tp);
+                break;
+              }
+            }
+          }
+          if (bm.timer <= 0) {
+            bm.phase = "idle";
+            bm.timer = 3.6;
+          }
+        }
+      }
+    }
+    // v2.8.0 5채 이상 후반 돌발 미션 업데이트 (붉은 촛대 / 폭주 황금 인질)
+    if (b.mission && b.hp > 0) {
+      const m = b.mission;
+      if (m.kind === "candles" && m.status === "active") {
+        m.timer -= dt;
+        const mPlayers = state.isMulti ? getAlivePlayers(state) : [p];
+        for (let ci = 0; ci < m.candles.length; ci++) {
+          const cd = m.candles[ci];
+          if (!cd.lit) continue;
+          for (let pi = 0; pi < mPlayers.length; pi++) {
+            const mp = mPlayers[pi];
+            if (mp && !mp.dead && dist(mp.x, mp.y, cd.x, cd.y) <= mp.r + cd.r + 10) {
+              extinguishMissionCandle(state, cd);
+              break;
+            }
+          }
+        }
+        if (m.status === "active" && m.timer <= 0) {
+          m.status = "failed";
+          addFloatText(state, b.core.cx, b.core.cy - 68, "🕯 돌발 미션 시간 초과!", "#ff85a1", false);
+        }
+      } else if (m.kind === "golden_hostage") {
+        if (m.status === "pending") {
+          m.spawnDelay -= dt;
+          if (m.spawnDelay <= 0) {
+            m.status = "active";
+            b.remainingPool += 1;
+            const gh = spawnHostage(state, "melee2", null, true);
+            if (gh) {
+              gh.isMissionGolden = true;
+              gh.elite = true;
+              gh.name = "폭주 황금 인질";
+              gh.scale = 1.24;
+              gh.r = 17;
+              gh.talismanHp = 2;
+              gh.talismanMaxHp = 2;
+              gh.spd = Math.max(gh.spd, 205);
+              gh.score = 420;
+              gh.soulValue = 3;
+              BES.Audio.luckySpawn();
+              if (state.onToast) state.onToast("⭐ 돌발 미션! 폭주 황금 인질 출현 — 부적 2장으로 성불 시 장비 +1강!");
+            }
+          }
+        } else if (m.status === "active") {
+          m.timer -= dt;
+          if (m.timer <= 0) {
+            m.status = "failed";
+            for (let hi = state.hostages.length - 1; hi >= 0; hi--) {
+              if (state.hostages[hi].isMissionGolden) {
+                addBurst(state, state.hostages[hi].x, state.hostages[hi].y, "#ffe26a", 12);
+                state.hostages.splice(hi, 1);
+              }
+            }
+            addFloatText(state, b.core.cx, b.core.cy - 68, "⭐ 황금 인질 도주! 미션 실패", "#ff85a1", false);
+          }
+        }
+      }
+    }
+    // v2.8.0 3채 이상 의태 귀신(가짜 인질) 출현 (채당 1체)
+    if (b.stageNum >= 3 && b.mimicSpawned < 1 && b.hp > 0) {
+      b.mimicDelayTimer -= dt;
+      if (b.mimicDelayTimer <= 0) {
+        b.mimicSpawned = 1;
+        spawnMimicGhost(state);
+        if (state.onToast) state.onToast("👁 인질 무리에 [의태 귀신]이 숨어들었습니다! 글리치를 포착해 무기로 처치하세요!");
+      }
+    }
+    // v2.8.0 4채 이상 원혼 합체 (일반 인질 3명 74px 이내 2.5초 밀집 → 거대 원혼 합체!)
+    if (b.stageNum >= 4 && b.hp > 0) {
+      if (b.mergeCluster) {
+        const mc = b.mergeCluster;
+        const members = [];
+        for (let mi = 0; mi < mc.ids.length; mi++) {
+          const found = state.hostages.find(function (xh) {
+            return xh.id === mc.ids[mi] && xh.stunTimer <= 0 && xh.bindTimer <= 0 && xh.fearTimer <= 0;
+          });
+          if (found) members.push(found);
+        }
+        if (members.length < 3) {
+          b.mergeCluster = null;
+        } else {
+          const mx = (members[0].x + members[1].x + members[2].x) / 3;
+          const my = (members[0].y + members[1].y + members[2].y) / 3;
+          const maxSpread = Math.max(
+            dist(members[0].x, members[0].y, mx, my),
+            dist(members[1].x, members[1].y, mx, my),
+            dist(members[2].x, members[2].y, mx, my)
+          );
+          if (maxSpread > 115) {
+            b.mergeCluster = null;
+          } else {
+            mc.x = mx; mc.y = my;
+            mc.pts = members.map(function (mm) { return { x: mm.x, y: mm.y }; });
+            mc.timer += dt;
+            if (mc.timer >= mc.maxTimer) {
+              let sumHp = 0, maxAtk = 0, sumSpd = 0;
+              const baseType = members[0].typeId;
+              for (let mi = 0; mi < members.length; mi++) {
+                sumHp += members[mi].maxHp;
+                if (members[mi].atk > maxAtk) maxAtk = members[mi].atk;
+                sumSpd += members[mi].spd;
+                const rIdx = state.hostages.indexOf(members[mi]);
+                if (rIdx !== -1) state.hostages.splice(rIdx, 1);
+              }
+              b.mergeCluster = null;
+              b.remainingPool += 1;
+              const giant = spawnHostage(state, baseType, { x: mx, y: my }, true);
+              if (giant) {
+                giant.isMergedGiant = true;
+                giant.elite = true;
+                giant.name = "거대 원혼";
+                giant.scale = 1.60;
+                giant.r = 22;
+                giant.hp = Math.round(sumHp * 0.72);
+                giant.maxHp = giant.hp;
+                giant.atk = Math.round(maxAtk * 1.35);
+                giant.spd = Math.round((sumSpd / 3) * 0.90);
+                giant.talismanHp = 2;
+                giant.talismanMaxHp = 2;
+                giant.score = 480;
+                giant.soulValue = 6;
+                BES.Audio.phaseShift();
+                addShake(state, 7);
+                state.rings.push({ x: mx, y: my, r: 12, maxR: 110, color: "#c96bff", life: 0.48, maxLife: 0.48 });
+                addBurst(state, mx, my, "#c96bff", 24);
+                addFloatText(state, mx, my - 46, "💀 원혼 합체! 부적 2장 성불 시 영석×6 · +6초!", "#e2a6ff", true);
+              }
+            }
+          }
+        }
+      } else {
+        b.mergeScanCd = (b.mergeScanCd || 0) - dt;
+        if (b.mergeScanCd <= 0) {
+          b.mergeScanCd = 0.32;
+          const elig = state.hostages.filter(function (xh) {
+            return !xh.isAnimal && !xh.isMimic && !xh.isMergedGiant && !xh.isMissionGolden &&
+              xh.role !== "lucky" && xh.stunTimer <= 0 && xh.bindTimer <= 0 && xh.fearTimer <= 0;
+          });
+          if (elig.length >= 3) {
+            for (let ei = 0; ei < elig.length; ei++) {
+              const c0 = elig[ei];
+              const group = [c0];
+              for (let ej = 0; ej < elig.length; ej++) {
+                if (ei === ej) continue;
+                if (dist(c0.x, c0.y, elig[ej].x, elig[ej].y) <= 74) {
+                  group.push(elig[ej]);
+                  if (group.length >= 3) break;
+                }
+              }
+              if (group.length >= 3) {
+                b.mergeCluster = {
+                  ids: [group[0].id, group[1].id, group[2].id],
+                  timer: 0,
+                  maxTimer: 2.5,
+                  x: (group[0].x + group[1].x + group[2].x) / 3,
+                  y: (group[0].y + group[1].y + group[2].y) / 3,
+                  pts: group.map(function (mm) { return { x: mm.x, y: mm.y }; })
+                };
+                addFloatText(state, b.mergeCluster.x, b.mergeCluster.y - 34, "⚠ 원혼 합체 임박!", "#e2a6ff", true);
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
     if (b.core.eyeHitTimer > 0) b.core.eyeHitTimer -= dt;
     if (b.core.eyeWinceTimer > 0) b.core.eyeWinceTimer -= dt;
     ["north", "south", "west", "east"].forEach(function (side) {
@@ -2947,11 +3453,13 @@ BES.Entities = (function () {
     }
     if (p.feverTimer > 0) p.feverTimer = Math.max(0, p.feverTimer - dt);
 
+    const streakInfo = getStreakBonus(state);
     const speedMult = (1 - effSlow) *
       (p.hasteTimer > 0 ? 1.45 : 1.0) *
       (p.vanguardTimer > 0 ? 1.20 : 1.0) *
       (p.feverTimer > 0 ? 1.20 : 1.0) *
-      swiftCrowdMult;
+      swiftCrowdMult *
+      streakInfo.spdMult;
 
     const prevX = p.x, prevY = p.y;
     if (p.dashTimer > 0) {
@@ -3303,6 +3811,7 @@ BES.Entities = (function () {
       if (h.stunTimer <= 0 && h.bindTimer <= 0) h.animTime = (h.animTime || 0) + dt * 7.5;
       if (h.hurtFlash > 0) h.hurtFlash -= dt;
       if (h.contactCd > 0) h.contactCd -= dt;
+      if (h.isMimic) h.mimicGlitchClock = ((h.mimicGlitchClock || 0) + dt) % 1.5;
       if (h.tauntTimer > 0) h.tauntTimer -= dt;
       if (h.attackCd > 0) h.attackCd -= dt;
       if (h.enrageTimer > 0) {
@@ -3714,6 +4223,21 @@ BES.Entities = (function () {
           const hx = clamp(pr.x, A.left + 4, A.right - 4);
           const hy = clamp(pr.y, A.top + 4, A.bottom - 4);
           hitBuildingPart(state, b.walls[hitSide], pr.dmg, hx, hy, false, pr.ownerPid);
+          if (pr.shotgunTrans && !pr.shotgunBounced) {
+            pr.shotgunBounced = true;
+            pr.x = clamp(pr.x, A.left + 8, A.right - 8);
+            pr.y = clamp(pr.y, A.top + 8, A.bottom - 8);
+            const rAng = Math.atan2(b.core.cy - pr.y, b.core.cx - pr.x) + (Math.random() - 0.5) * 0.12;
+            const sp = Math.hypot(pr.vx, pr.vy) || 640;
+            pr.vx = Math.cos(rAng) * sp;
+            pr.vy = Math.sin(rAng) * sp;
+            pr.dmg = Math.round(pr.dmg * 1.20);
+            pr.color = "#ffe26a";
+            pr.life = Math.max(pr.life, 0.55);
+            if (BES.Audio.silverRicochet) BES.Audio.silverRicochet();
+            addBurst(state, pr.x, pr.y, "#ffe26a", 6);
+            continue;
+          }
           if (pr.silver && !pr.bounced && BES.Systems.hasPassive(state.passives, "ricochet_silver")) {
             pr.bounced = true;
             pr.x = clamp(pr.x, A.left + 8, A.right - 8);
@@ -3742,6 +4266,16 @@ BES.Entities = (function () {
         if (!consumed && b.incense && !b.incense.used && dist(pr.x, pr.y, b.incense.x, b.incense.y) <= pr.r + b.incense.r) {
           triggerForbiddenIncense(state);
           consumed = true;
+        }
+        if (!consumed && b.mission && b.mission.kind === "candles" && b.mission.status === "active") {
+          for (let ci = 0; ci < b.mission.candles.length; ci++) {
+            const cd = b.mission.candles[ci];
+            if (cd.lit && dist(pr.x, pr.y, cd.x, cd.y) <= pr.r + cd.r) {
+              extinguishMissionCandle(state, cd);
+              consumed = true;
+              break;
+            }
+          }
         }
         if (!consumed && b.mirrorClones && b.mirrorClones.length > 0) {
           for (let ci = 0; ci < b.mirrorClones.length; ci++) {
@@ -3779,6 +4313,16 @@ BES.Entities = (function () {
               } else {
                 consumed = true;
               }
+              break;
+            }
+          }
+        }
+        if (!consumed && pr.kind === "bullet") {
+          for (let k = state.hostages.length - 1; k >= 0; k--) {
+            const mh = state.hostages[k];
+            if (mh.isMimic && dist(pr.x, pr.y, mh.x, mh.y) <= pr.r + mh.r) {
+              hitHostageByWeapon(state, mh, k, pr.dmg, pr.ownerPid);
+              consumed = true;
               break;
             }
           }
@@ -3854,6 +4398,19 @@ BES.Entities = (function () {
           for (let k = state.hostages.length - 1; k >= 0; k--) {
             const h = state.hostages[k];
             if (dist(pr.x, pr.y, h.x, h.y) <= pr.r + h.r + 6) {
+              if (h.isMimic) {
+                h.mimicRevealed = true;
+                h.stunTimer = Math.max(h.stunTimer, 0.70);
+                h.hurtFlash = 0.25;
+                const talOwner = findPlayerByPid(state, pr.ownerPid) || p;
+                if (talOwner) talOwner.talismans += 1;
+                if (BES.Audio.mirrorDeflect) BES.Audio.mirrorDeflect(); else BES.Audio.sealDeflect();
+                state.rings.push({ x: h.x, y: h.y, r: 8, maxR: 54, color: "#ff4d6d", life: 0.34, maxLife: 0.34 });
+                addBurst(state, h.x, h.y, "#ff4d6d", 14);
+                addFloatText(state, h.x, h.y - 32, "👹 가짜다! 부적 환급 · 무기로 처치!", "#ffe26a", true);
+                hit = true;
+                break;
+              }
               const inAng = Math.atan2(-pr.vy, -pr.vx);
               const isBackstab = (h.role !== "lucky") && (Math.abs(angleDiff(inAng, h.facingAngle)) >= 1.13);
               const hx0 = h.x, hy0 = h.y;
@@ -3955,6 +4512,7 @@ BES.Entities = (function () {
               state.rings.push({ x: tp.x, y: tp.y, r: 8, maxR: 54, color: "#67d6ff", life: 0.30, maxLife: 0.30 });
               addBurst(state, pr.x, pr.y, "#67d6ff", 12);
               addFloatText(state, tp.x, tp.y - 30, "🛡 철패 마기탄 상쇄!", "#67d6ff", true);
+              triggerShieldTranscendExorcise(state, tp);
             } else {
               damagePlayer(state, pr.dmg, "마기탄", 0, pr.x - pr.vx * 0.05, pr.y - pr.vy * 0.05, tp);
             }
@@ -4236,6 +4794,9 @@ BES.Entities = (function () {
     getEffectiveReloadTime: getEffectiveReloadTime,
     initAnimalSlots: initAnimalSlots,
     emitNetSfx: emitNetSfx,
-    addFloatText: addFloatText
+    addFloatText: addFloatText,
+    getStreakBonus: getStreakBonus,
+    isWeaponTranscended: isWeaponTranscended,
+    isShieldTranscended: isShieldTranscended
   };
 })();

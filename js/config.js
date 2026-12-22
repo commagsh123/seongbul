@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.7.7",
+  VERSION: "v2.8.0",
   HOF_API_URL: "https://script.google.com/macros/s/AKfycbwJPdiIrBcrIhonvC-tWl7lHRoRn_NgMvXBKR7CjnHwL2SZVmUdyXi5OAsVNI85TPGj/exec",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
@@ -1056,7 +1056,7 @@ BES.CONFIG = {
         icon: "🗡",
         imgKey: "equip_spear",
         color: "#7cf2c8",
-        shortDesc: "장거리 직선 찌르기 · 인질 사이 정밀 관통",
+        shortDesc: "장거리 직선 찌르기 · +5초월: 창끝 충격파 폭발",
         desc: "도(휘두르기) 대신 사거리 118px 직선 찌르기로 인질 사이를 꿰뚫어 악령핵을 정밀 타격합니다. 강화당 공+15%·치명+4%."
       },
       shield: {
@@ -1070,7 +1070,7 @@ BES.CONFIG = {
         baseCd: 6.0,
         cdStep: 0.8,
         minCd: 2.0,
-        shortDesc: "방어+3 · 6초마다 피격 1회 완전방어+밀침",
+        shortDesc: "방어+3 · 6초 완전방어+밀침 · +5초월: 주변 1명 성불",
         desc: "영구 방어력이 오르며 6초마다 피격 1회를 완전 방어하고 주변 인질을 피해 없이 밀쳐냅니다. 강화당 방+2·쿨-0.8초."
       }
     },
@@ -1082,7 +1082,7 @@ BES.CONFIG = {
         icon: "🔫",
         imgKey: "equip_shotgun",
         color: "#ffae42",
-        shortDesc: "느린 연사·장전 · 5발 부채꼴 범위 폭딜",
+        shortDesc: "5발 부채꼴 폭딜 · +5초월: 내벽 1회 반사 도탄(+20%)",
         desc: "연사와 장전은 느리지만 5발 산탄을 부채꼴로 동시 발사해 근접 폭딜을 넣습니다. 은탄 적용 시 5발 모두 인질 관통! 강화당 공+15%·치명+4%."
       },
       shield: {
@@ -1096,7 +1096,7 @@ BES.CONFIG = {
         baseCd: 7.0,
         cdStep: 0.8,
         minCd: 3.0,
-        shortDesc: "방어+3 · 장전/집중 피격-40% · 마기탄 상쇄",
+        shortDesc: "장전/집중 -40% · 마기탄 상쇄 · +5초월: 주변 1명 성불",
         desc: "장전 또는 정지 집중 중 피격 피해 -40%, 7초마다 날아오는 마기탄 1발을 자동 상쇄합니다. 강화당 방+2·쿨-0.8초."
       }
     },
@@ -1108,7 +1108,7 @@ BES.CONFIG = {
         icon: "🔔",
         imgKey: "equip_moktak",
         color: "#f5b841",
-        shortDesc: "근접 범위 타격 · 다수 인질 동시 성불 타격+경직",
+        shortDesc: "근접 범위 성불+경직 · +5초월: 범위+30%·파티 이속+15%",
         desc: "염주(단일) 대신 손에 든 목탁을 울려 반경 92px 범위 내 모든 인질에게 동시 피해와 짧은 경직을 줍니다. 강화당 공+15%·치명+4%."
       },
       shield: {

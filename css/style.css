@@ -3515,3 +3515,19 @@ html, body {
   max-height: 310px;
   overflow-y: auto;
 }
+
+
+/* v2.8.0 후반 돌발 미션 진행 바 */
+.mission-hud-pill {
+  margin-top: 4px;
+  padding: 2px 10px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(168, 32, 56, 0.82), rgba(212, 146, 36, 0.82));
+  border: 1px solid #ffe26a;
+  color: #fff8db;
+  font-size: 11px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.3px;
+  box-shadow: 0 0 10px rgba(255, 226, 106, 0.35);
+}
