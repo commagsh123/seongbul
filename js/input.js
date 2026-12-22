@@ -288,7 +288,7 @@ BES.Input = (function () {
       const act = btn.getAttribute("data-action");
       if (act === "talisman") {
         // v2.8.1 브롤스타즈식 부적 드래그 조준 (당겨서 조준 후 떼면 투척 · 짧게 톡 탭하면 즉시 투척!)
-        let talCenterX = 0, talCenterY = 0, talScale = 1;
+        let talStartX = 0, talStartY = 0, talScale = 1;
         function resetTalDrag() {
           talPointerId = null;
           state.talismanAiming = false;
@@ -303,29 +303,35 @@ BES.Input = (function () {
           talPointerId = e.pointerId;
           try { btn.setPointerCapture(e.pointerId); } catch (_) {}
           const rect = btn.getBoundingClientRect();
-          talCenterX = rect.left + rect.width / 2;
-          talCenterY = rect.top + rect.height / 2;
+          talStartX = e.clientX;
+          talStartY = e.clientY;
           talScale = rect.width / 104;
           state.talismanAiming = true;
           state.talismanAimAngle = state.aimAngle;
           state.talismanAimPower = 0;
           state.usingMouse = false;
-          btn.classList.add("pressed", "aiming");
+          btn.classList.add("pressed");
         });
         btn.addEventListener("pointermove", function (e) {
           if (e.pointerId !== talPointerId) return;
           e.preventDefault();
-          const dx = (e.clientX - talCenterX) / Math.max(0.25, talScale);
-          const dy = (e.clientY - talCenterY) / Math.max(0.25, talScale);
+          const dx = (e.clientX - talStartX) / Math.max(0.25, talScale);
+          const dy = (e.clientY - talStartY) / Math.max(0.25, talScale);
           const d = Math.hypot(dx, dy);
           const ang = Math.atan2(dy, dx);
-          const clampD = Math.min(40, d);
-          btn.style.setProperty("--tal-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
-          btn.style.setProperty("--tal-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
-          state.talismanAimPower = Math.min(1, d / 40);
-          if (d >= 10) {
+          if (d >= 22) {
+            const clampD = Math.min(40, d);
+            btn.style.setProperty("--tal-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
+            btn.style.setProperty("--tal-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
+            state.talismanAimPower = Math.min(1, d / 44);
             state.talismanAimAngle = ang;
             state.usingMouse = false;
+            btn.classList.add("aiming");
+          } else {
+            btn.style.removeProperty("--tal-dx");
+            btn.style.removeProperty("--tal-dy");
+            state.talismanAimPower = 0;
+            btn.classList.remove("aiming");
           }
         });
         btn.addEventListener("pointerup", function (e) {
@@ -349,7 +355,7 @@ BES.Input = (function () {
 
       if (act === "attack") {
         // v2.8.2 모바일 공격 버튼 드래그 조준 (트윈스틱 후퇴 사격/카이팅 지원 · 누른 채 당겨서 조준!)
-        let atkCenterX = 0, atkCenterY = 0, atkScale = 1;
+        let atkStartX = 0, atkStartY = 0, atkScale = 1;
         function resetAtkDrag() {
           atkPointerId = null;
           touchAtkHeld = false;
@@ -365,8 +371,8 @@ BES.Input = (function () {
           atkPointerId = e.pointerId;
           try { btn.setPointerCapture(e.pointerId); } catch (_) {}
           const rect = btn.getBoundingClientRect();
-          atkCenterX = rect.left + rect.width / 2;
-          atkCenterY = rect.top + rect.height / 2;
+          atkStartX = e.clientX;
+          atkStartY = e.clientY;
           atkScale = rect.width / 128;
           touchAtkHeld = true;
           state.attackAiming = true;
@@ -378,21 +384,24 @@ BES.Input = (function () {
         btn.addEventListener("pointermove", function (e) {
           if (e.pointerId !== atkPointerId) return;
           e.preventDefault();
-          const dx = (e.clientX - atkCenterX) / Math.max(0.25, atkScale);
-          const dy = (e.clientY - atkCenterY) / Math.max(0.25, atkScale);
+          const dx = (e.clientX - atkStartX) / Math.max(0.25, atkScale);
+          const dy = (e.clientY - atkStartY) / Math.max(0.25, atkScale);
           const d = Math.hypot(dx, dy);
           const ang = Math.atan2(dy, dx);
-          const clampD = Math.min(42, d);
-          btn.style.setProperty("--atk-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
-          btn.style.setProperty("--atk-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
-          state.attackAimPower = Math.min(1, d / 44);
-          if (d >= 11) {
+          if (d >= 22) {
+            const clampD = Math.min(42, d);
+            btn.style.setProperty("--atk-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
+            btn.style.setProperty("--atk-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
+            state.attackAimPower = Math.min(1, d / 44);
             state.attackAimAngle = ang;
             state.aimAngle = ang;
             state.hasAimAngle = true;
             state.usingMouse = false;
             btn.classList.add("aiming");
           } else {
+            btn.style.removeProperty("--atk-dx");
+            btn.style.removeProperty("--atk-dy");
+            state.attackAimPower = 0;
             btn.classList.remove("aiming");
           }
         });
