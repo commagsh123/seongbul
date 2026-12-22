@@ -258,7 +258,7 @@ BES.Entities = (function () {
     if (!b || !b.mission || b.mission.kind !== "candles" || b.mission.status !== "active" || !candle || !candle.lit) return;
     candle.lit = false;
     b.mission.doneCount = (b.mission.doneCount || 0) + 1;
-    BES.Audio.pickup();
+    if (BES.Audio.candleOut) BES.Audio.candleOut(); else BES.Audio.pickup();
     addBurst(state, candle.x, candle.y, "#ff5c77", 14);
     state.rings.push({ x: candle.x, y: candle.y, r: 8, maxR: 52, color: "#ffe26a", life: 0.34, maxLife: 0.34 });
     addFloatText(state, candle.x, candle.y - 24, "🕯 촛대 끔! (" + b.mission.doneCount + "/3)", "#ffe26a", true);
@@ -1183,6 +1183,7 @@ BES.Entities = (function () {
 
     state.stats.stageExorcised += 1;
     state.stats.totalExorcised += 1;
+    state.fieldGuideHostageDone = true;
     if (viaLabel !== "일괄 성불!" && viaLabel !== "주작 성불!") {
       const actorP = findPlayerByPid(state, actorPid);
       const msActor = ensureMStats(actorP);
@@ -1663,6 +1664,7 @@ BES.Entities = (function () {
 
     if (part.kind === "core") {
       state.combo += 1;
+      state.fieldGuideCoreDone = true;
       b.core.eyeHitTimer = 0.28;
       if (hasActiveSeal) {
         BES.Audio.sealDeflect();
@@ -1771,6 +1773,7 @@ BES.Entities = (function () {
             b.arena.bottom = Math.round(b.baseArena.bottom - b.crushing.insetY);
           }
           state.rings.push({ x: hitX, y: hitY, r: 8, maxR: 62, color: "#ffe26a", life: 0.34, maxLife: 0.34 });
+          if (BES.Audio.crushPush) BES.Audio.crushPush();
           addFloatText(state, hitX, hitY - 28, "🧱 내벽 밀어냄!", "#ffe26a", true);
         }
       }
@@ -2141,6 +2144,7 @@ BES.Entities = (function () {
       }
       // v2.8.0 퇴마 장창 +5강 초월 각성: 창끝 충격파 폭발 (핵·봉인기둥·의태귀신 추가 +35% · 인질 오폭 없음)
       if (useSpear && isWeaponTranscended(p)) {
+        if (BES.Audio.transcendBurst) BES.Audio.transcendBurst();
         const swDmg = Math.max(4, Math.round(effAtk * 0.35));
         state.rings.push({ x: tipX, y: tipY, r: 10, maxR: 88, color: "#ffe26a", life: 0.30, maxLife: 0.30 });
         addBurst(state, tipX, tipY, "#7cf2c8", 10);
@@ -3338,7 +3342,7 @@ BES.Entities = (function () {
                 giant.talismanMaxHp = 2;
                 giant.score = 480;
                 giant.soulValue = 6;
-                BES.Audio.phaseShift();
+                if (BES.Audio.giantMerge) BES.Audio.giantMerge(); else BES.Audio.phaseShift();
                 addShake(state, 7);
                 state.rings.push({ x: mx, y: my, r: 12, maxR: 110, color: "#c96bff", life: 0.48, maxLife: 0.48 });
                 addBurst(state, mx, my, "#c96bff", 24);
@@ -3624,6 +3628,7 @@ BES.Entities = (function () {
           const ady = (nearH.y - al.y) / nearHD;
           al.x += adx * (al.spd || 118) * dt;
           al.y += ady * (al.spd || 118) * dt;
+          if (Math.abs(adx) > 0.14) al.facing = adx < 0 ? -1 : 1;
         }
         al.x = clamp(al.x, A.left + al.r, A.right - al.r);
         al.y = clamp(al.y, A.top + al.r, A.bottom - al.r);
@@ -4249,7 +4254,7 @@ BES.Entities = (function () {
             pr.color = pr.ricochetCount >= 2 ? "#7cf2c8" : "#ffe26a";
             pr.r = 5.4;
             pr.life = Math.max(pr.life, 0.72);
-            if (BES.Audio.silverRicochet) BES.Audio.silverRicochet();
+            if (BES.Audio.ricochetBounce) BES.Audio.ricochetBounce(pr.ricochetCount); else if (BES.Audio.silverRicochet) BES.Audio.silverRicochet();
             addBurst(state, pr.x, pr.y, pr.color, 9);
             addFloatText(state, pr.x, pr.y - 16, pr.ricochetCount >= 2 ? "★ 2단 초월 도탄!" : "★ 벽 도탄 +35%!", pr.color, false);
             continue;
@@ -4327,7 +4332,7 @@ BES.Entities = (function () {
                 pr.color = pr.ricochetCount >= 2 ? "#7cf2c8" : "#ffe26a";
                 pr.r = 5.4;
                 pr.life = Math.max(pr.life, 0.72);
-                if (BES.Audio.silverRicochet) BES.Audio.silverRicochet();
+                if (BES.Audio.ricochetBounce) BES.Audio.ricochetBounce(pr.ricochetCount); else if (BES.Audio.silverRicochet) BES.Audio.silverRicochet();
                 addBurst(state, pr.x, pr.y, pr.color, 9);
                 addFloatText(state, pr.x, pr.y - 16, pr.ricochetCount >= 2 ? "★ 2단 초월 도탄!" : "★ 기둥 도탄 +35%!", pr.color, false);
               } else if (pr.kind === "bullet" && pr.silver && !pr.bounced && BES.Systems.hasPassive(state.passives, "ricochet_silver")) {
@@ -4436,7 +4441,7 @@ BES.Entities = (function () {
                 h.hurtFlash = 0.25;
                 const talOwner = findPlayerByPid(state, pr.ownerPid) || p;
                 if (talOwner) talOwner.talismans += 1;
-                if (BES.Audio.mirrorDeflect) BES.Audio.mirrorDeflect(); else BES.Audio.sealDeflect();
+                if (BES.Audio.mimicReveal) BES.Audio.mimicReveal(); else if (BES.Audio.mirrorDeflect) BES.Audio.mirrorDeflect();
                 state.rings.push({ x: h.x, y: h.y, r: 8, maxR: 54, color: "#ff4d6d", life: 0.34, maxLife: 0.34 });
                 addBurst(state, h.x, h.y, "#ff4d6d", 14);
                 addFloatText(state, h.x, h.y - 32, "👹 가짜다! 부적 환급 · 무기로 처치!", "#ffe26a", true);

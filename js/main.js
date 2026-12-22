@@ -61,6 +61,9 @@ window.BES = window.BES || {};
     branchChoices: [],
     branchPickedIdx: 0,
     coreGuideTimer: 0,
+    fieldGuideTimer: 0,
+    fieldGuideCoreDone: false,
+    fieldGuideHostageDone: false,
     netSfxQueue: [],
     netSfxSeq: 0,
     multiMvpRows: null,
@@ -727,6 +730,13 @@ window.BES = window.BES || {};
 
     if (BES.Entities.initAnimalSlots) BES.Entities.initAnimalSlots(state);
     state.coreGuideTimer = 1.5;
+    if (stageSpec.num === 1) {
+      state.fieldGuideTimer = 10.0;
+      state.fieldGuideCoreDone = false;
+      state.fieldGuideHostageDone = false;
+    } else {
+      state.fieldGuideTimer = 0;
+    }
     BES.Audio.scrollReveal();
     showConceptScroll(stageSpec);
     if (state.building && state.building.bossGimmick) showBossCutin(state.building);
@@ -1390,6 +1400,7 @@ window.BES = window.BES || {};
     conceptScroll.classList.add("hidden");
     hiddenScroll.classList.add("hidden");
 
+    const prevRec = BES.Systems.loadRecords();
     const saved = BES.Systems.saveRunRecord({
       classId: state.classId,
       score: state.stats.totalScore,
@@ -1397,6 +1408,27 @@ window.BES = window.BES || {};
       reach: state.highestReach,
       stage1Time: state.fastestStage1
     });
+    const cmpEl = document.getElementById("go-record-compare");
+    if (cmpEl) {
+      const curSc = state.stats.totalScore || 0;
+      const prevBest = prevRec.bestScore || 0;
+      cmpEl.classList.remove("hidden", "is-new-best");
+      if (prevRec.totalRuns === 0) {
+        cmpEl.textContent = "🔥 첫 퇴마 기록 등록! 다음 판에 " + (curSc + 1).toLocaleString() + "점 돌파에 도전해 보세요!";
+      } else if (curSc > prevBest) {
+        cmpEl.classList.add("is-new-best");
+        cmpEl.textContent = "🎉 개인 신기록 경신! 기존 최고 기록보다 +" + (curSc - prevBest).toLocaleString() + "점 상승!";
+      } else if (curSc === prevBest && curSc > 0) {
+        cmpEl.classList.add("is-new-best");
+        cmpEl.textContent = "⚡ 개인 최고 기록과 동점! 단 1점만 더 올리면 신기록입니다!";
+      } else {
+        const gap = Math.max(1, prevBest - curSc);
+        const clearNote = state.clearedStages > (prevRec.bestCleared || 0)
+          ? (" (🎉 최다 정화 " + state.clearedStages + "채 신기록!)")
+          : "";
+        cmpEl.textContent = "🔥 내 최고 기록(" + prevBest.toLocaleString() + "점)까지 " + gap.toLocaleString() + "점 차이!" + clearNote + " 한 판 더?";
+      }
+    }
     state.runTitles = BES.Systems.evaluateRunTitles(state);
     if (state.runTitles && state.runTitles.all) BES.Systems.recordCodexTitles(state.runTitles.all);
     state.hofRegistered = false;
@@ -2908,6 +2940,13 @@ window.BES = window.BES || {};
     }
     if (BES.Entities.initAnimalSlots) BES.Entities.initAnimalSlots(state);
     state.coreGuideTimer = 1.5;
+    if (stageSpec.num === 1) {
+      state.fieldGuideTimer = 10.0;
+      state.fieldGuideCoreDone = false;
+      state.fieldGuideHostageDone = false;
+    } else {
+      state.fieldGuideTimer = 0;
+    }
     BES.Audio.scrollReveal();
     showConceptScroll(stageSpec);
     if (state.building.bossGimmick) showBossCutin(state.building);
@@ -3372,6 +3411,8 @@ window.BES = window.BES || {};
     }
     if (needCamReset && state.building) {
       state.coreGuideTimer = 1.5;
+      state.fieldGuideTimer = (state.building.stageNum === 1) ? 10.0 : 0;
+      state.fieldGuideCoreDone = false; state.fieldGuideHostageDone = false;
       const fx = state.player ? state.player.x : state.building.entrySpawnPos.x;
       const fy = state.player ? state.player.y : state.building.entrySpawnPos.y;
       BES.Camera.reset(state.building.worldW, state.building.worldH, fx, fy);
@@ -3770,6 +3811,10 @@ window.BES = window.BES || {};
     if (state.zoomPulse > 0) state.zoomPulse = Math.max(0, state.zoomPulse - rawDt * 9.5);
     if (state.chromaTimer > 0) state.chromaTimer = Math.max(0, state.chromaTimer - rawDt);
     if (state.coreGuideTimer > 0) state.coreGuideTimer = Math.max(0, state.coreGuideTimer - rawDt);
+    if (state.fieldGuideTimer > 0) {
+      if (state.fieldGuideCoreDone && state.fieldGuideHostageDone) state.fieldGuideTimer = 0;
+      else state.fieldGuideTimer = Math.max(0, state.fieldGuideTimer - rawDt);
+    }
 
     // 10분 전체 시계 (실내 전투 및 사망 팝업 영혼상점 중 계속 진행) + 채별 1분 시계 (실내 전투 중 진행)
     if (state.timerActive && state.scene === "indoor" && state.purifyAnim <= 0 && !(state.bossLootTimer > 0) && (state.mode === "playing" || state.mode === "shop")) {

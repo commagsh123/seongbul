@@ -609,6 +609,10 @@ BES.Sprites = (function () {
     g.lineWidth = 2;
     g.strokeRect(A.left + 1, A.top + 1, A.right - A.left - 2, A.bottom - A.top - 2);
 
+    // v2.8.2 전장 색상 계층 정리: 바닥 톤을 은은하게 가라앉혀 적 마기탄·부적·영혼석 시인성 극대화
+    g.fillStyle = "rgba(7, 8, 16, 0.16)";
+    g.fillRect(A.left, A.top, A.right - A.left, A.bottom - A.top);
+
     // 천장 서까래 미세 그림자 띠 (실내 지붕 아래 공간감 강조)
     g.fillStyle = "rgba(0, 0, 0, 0.08)";
     for (let bx = A.left + 90; bx < A.right - 60; bx += 220) {

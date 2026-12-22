@@ -15,6 +15,9 @@ BES.Input = (function () {
     mouseScreenY: 360,
     usingMouse: false,
     attackHeld: false,
+    attackAiming: false,
+    attackAimAngle: -Math.PI / 2,
+    attackAimPower: 0,
     dashPressed: false,
     talismanPressed: false,
     talismanAiming: false,
@@ -78,6 +81,8 @@ BES.Input = (function () {
       talPointerId = null;
       joyX = 0; joyY = 0;
       touchAtkHeld = false;
+      state.attackAiming = false;
+      state.attackAimPower = 0;
       state.talismanAiming = false;
       state.talismanAimPower = 0;
       state.talismanAngleOverride = null;
@@ -192,7 +197,7 @@ BES.Input = (function () {
       mouseAtkHeld = false;
       touchAtkHeld = false;
       gpAtkHeld = false;
-      joyX = 0; joyY = 0; joyPointerId = null; atkPointerId = null; talPointerId = null; state.talismanAiming = false; state.talismanAimPower = 0;
+      joyX = 0; joyY = 0; joyPointerId = null; atkPointerId = null; talPointerId = null; state.attackAiming = false; state.attackAimPower = 0; state.talismanAiming = false; state.talismanAimPower = 0;
     });
 
     canvasEl.addEventListener("mousemove", function (e) {
@@ -246,8 +251,10 @@ BES.Input = (function () {
       }
       if (clamped > 9) {
         state.usingMouse = false;
-        state.aimAngle = ang;
-        state.hasAimAngle = true;
+        if (!(state.attackAiming && state.attackAimPower >= 0.25)) {
+          state.aimAngle = ang;
+          state.hasAimAngle = true;
+        }
       }
     }
 
@@ -341,20 +348,57 @@ BES.Input = (function () {
       }
 
       if (act === "attack") {
-        // 공격 버튼 포인터 캡처: 엄지가 약간 미끄러져도 연사가 끊기지 않음
+        // v2.8.2 모바일 공격 버튼 드래그 조준 (트윈스틱 후퇴 사격/카이팅 지원 · 누른 채 당겨서 조준!)
+        let atkCenterX = 0, atkCenterY = 0, atkScale = 1;
+        function resetAtkDrag() {
+          atkPointerId = null;
+          touchAtkHeld = false;
+          state.attackAiming = false;
+          state.attackAimPower = 0;
+          btn.classList.remove("pressed", "aiming");
+          btn.style.removeProperty("--atk-dx");
+          btn.style.removeProperty("--atk-dy");
+        }
         btn.addEventListener("pointerdown", function (e) {
           e.preventDefault();
           if (atkPointerId !== null) return;
           atkPointerId = e.pointerId;
           try { btn.setPointerCapture(e.pointerId); } catch (_) {}
-          btn.classList.add("pressed");
+          const rect = btn.getBoundingClientRect();
+          atkCenterX = rect.left + rect.width / 2;
+          atkCenterY = rect.top + rect.height / 2;
+          atkScale = rect.width / 108;
           touchAtkHeld = true;
+          state.attackAiming = true;
+          state.attackAimAngle = state.aimAngle;
+          state.attackAimPower = 0;
+          state.usingMouse = false;
+          btn.classList.add("pressed");
+        });
+        btn.addEventListener("pointermove", function (e) {
+          if (e.pointerId !== atkPointerId) return;
+          e.preventDefault();
+          const dx = (e.clientX - atkCenterX) / Math.max(0.25, atkScale);
+          const dy = (e.clientY - atkCenterY) / Math.max(0.25, atkScale);
+          const d = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const clampD = Math.min(36, d);
+          btn.style.setProperty("--atk-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
+          btn.style.setProperty("--atk-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
+          state.attackAimPower = Math.min(1, d / 44);
+          if (d >= 11) {
+            state.attackAimAngle = ang;
+            state.aimAngle = ang;
+            state.hasAimAngle = true;
+            state.usingMouse = false;
+            btn.classList.add("aiming");
+          } else {
+            btn.classList.remove("aiming");
+          }
         });
         const releaseAtk = function (e) {
           if (atkPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== atkPointerId) return;
-          atkPointerId = null;
-          btn.classList.remove("pressed");
-          touchAtkHeld = false;
+          resetAtkDrag();
         };
         btn.addEventListener("pointerup", releaseAtk);
         btn.addEventListener("pointercancel", releaseAtk);
@@ -456,7 +500,10 @@ BES.Input = (function () {
     }
 
     if (!gpRightAimed) {
-      if (state.usingMouse && player) {
+      if (state.attackAiming && state.attackAimPower >= 0.25) {
+        state.aimAngle = state.attackAimAngle;
+        state.hasAimAngle = true;
+      } else if (state.usingMouse && player) {
         const worldPt = isIndoor
           ? BES.Camera.screenToWorld(state.mouseScreenX, state.mouseScreenY)
           : { x: state.mouseScreenX, y: state.mouseScreenY };

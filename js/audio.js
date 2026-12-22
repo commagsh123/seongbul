@@ -7,6 +7,17 @@ BES.Audio = (function () {
   let ctx = null;
   let bgmBus = null;
   let sfxBus = null;
+  let sfxComp = null;
+  let activeSfxVoices = 0;
+  const sfxCooldownMap = {};
+
+  function allowSfx(key, minMs) {
+    const now = performance.now();
+    const prev = sfxCooldownMap[key] || 0;
+    if (now - prev < (minMs || 45)) return false;
+    sfxCooldownMap[key] = now;
+    return true;
+  }
   let reverbNode = null;
   let reverbGain = null;
   let muted = false;
@@ -243,7 +254,18 @@ BES.Audio = (function () {
         bgmBus = ctx.createGain();
         sfxBus = ctx.createGain();
         bgmBus.connect(ctx.destination);
-        sfxBus.connect(ctx.destination);
+        if (typeof ctx.createDynamicsCompressor === "function") {
+          sfxComp = ctx.createDynamicsCompressor();
+          sfxComp.threshold.value = -14;
+          sfxComp.knee.value = 18;
+          sfxComp.ratio.value = 6;
+          sfxComp.attack.value = 0.005;
+          sfxComp.release.value = 0.12;
+          sfxBus.connect(sfxComp);
+          sfxComp.connect(ctx.destination);
+        } else {
+          sfxBus.connect(ctx.destination);
+        }
         syncBusGains();
         initReverb(ctx);
       }
@@ -259,6 +281,7 @@ BES.Audio = (function () {
     if (isBgm ? (!bgmEnabled || bgmVol <= 0.001) : (muted || sfxVol <= 0.001)) return;
     const c = ensureCtx();
     if (!c) return;
+    if (!isBgm && activeSfxVoices >= 24) return;
     const now = c.currentTime + (delay || 0);
     const osc = c.createOscillator();
     const gain = c.createGain();
@@ -278,6 +301,10 @@ BES.Audio = (function () {
       gain.connect(sg);
       sg.connect(reverbNode);
     }
+    if (!isBgm) {
+      activeSfxVoices++;
+      osc.onended = function () { activeSfxVoices = Math.max(0, activeSfxVoices - 1); };
+    }
     osc.start(now);
     osc.stop(now + dur + 0.01);
   }
@@ -287,6 +314,7 @@ BES.Audio = (function () {
     if (isBgm ? (!bgmEnabled || bgmVol <= 0.001) : (muted || sfxVol <= 0.001)) return;
     const c = ensureCtx();
     if (!c) return;
+    if (!isBgm && activeSfxVoices >= 24) return;
     const now = c.currentTime + (delay || 0);
     const len = Math.floor(c.sampleRate * dur);
     const buf = c.createBuffer(1, len, c.sampleRate);
@@ -307,6 +335,10 @@ BES.Audio = (function () {
       sg.gain.value = revAmt * (isBgm ? bgmVol : sfxVol);
       gain.connect(sg);
       sg.connect(reverbNode);
+    }
+    if (!isBgm) {
+      activeSfxVoices++;
+      src.onended = function () { activeSfxVoices = Math.max(0, activeSfxVoices - 1); };
     }
     src.start(now);
   }
@@ -385,6 +417,7 @@ BES.Audio = (function () {
       tone(1567.98 * m, 0.26, "sine", 0.045, null, 0.16);
     },
     coreHit: function (crit) {
+      if (!allowSfx("coreHit", 42)) return;
       tone(crit ? 260 : 180, 0.09, "sawtooth", crit ? 0.11 : 0.07, 75);
       if (crit) {
         // 치명타 저음 펀치음 + 날카로운 공명
@@ -456,6 +489,7 @@ BES.Audio = (function () {
       noise(0.14, 0.09);
     },
     wallHit: function () {
+      if (!allowSfx("wallHit", 48)) return;
       tone(120, 0.06, "square", 0.05, 70);
     },
     spiritHurtWarn: function () {
@@ -474,6 +508,7 @@ BES.Audio = (function () {
       tone(1174, 0.12, "sine", 0.07, null, 0.05);
     },
     pickup: function () {
+      if (!allowSfx("pickup", 40)) return;
       tone(659.25, 0.06, "triangle", 0.07);
       tone(880, 0.09, "triangle", 0.07, null, 0.05);
     },
@@ -805,6 +840,43 @@ BES.Audio = (function () {
       tone(523.25, 0.16, "triangle", 0.085, 659.25, 0, 0.80);
       tone(783.99, 0.24, "sine", 0.085, 1046.5, 0.06, 0.85);
       tone(1318.5, 0.34, "sine", 0.06, 1310, 0.12, 0.90);
+    },
+    ricochetBounce: function (stage) {
+      if (!allowSfx("ricochet", 45)) return;
+      const hi = (stage || 1) >= 2;
+      tone(hi ? 1975.5 : 1480.0, 0.075, "triangle", 0.11, hi ? 2960.0 : 2217.5, 0, 0.72);
+      tone(hi ? 2637.0 : 1760.0, 0.13, "sine", 0.075, hi ? 3135.9 : 2349.3, 0.018, 0.80);
+      noise(0.025, 0.04, 0, 0.25);
+    },
+    mimicReveal: function () {
+      if (!allowSfx("mimicReveal", 120)) return;
+      tone(620, 0.07, "sawtooth", 0.09, 210, 0, 0.45);
+      tone(980, 0.09, "square", 0.075, 440, 0.055, 0.55);
+      tone(1568, 0.16, "triangle", 0.085, 1174, 0.11, 0.70);
+      noise(0.07, 0.06, 0, 0.3);
+    },
+    crushPush: function () {
+      if (!allowSfx("crushPush", 90)) return;
+      tone(145, 0.16, "triangle", 0.14, 72, 0, 0.55);
+      tone(440, 0.14, "sine", 0.085, 659.25, 0.03, 0.72);
+      noise(0.09, 0.08, 0, 0.35);
+    },
+    candleOut: function () {
+      if (!allowSfx("candleOut", 80)) return;
+      noise(0.11, 0.085, 0, 0.40);
+      tone(880, 0.12, "sine", 0.085, 1318.5, 0.03, 0.75);
+    },
+    giantMerge: function () {
+      if (!allowSfx("giantMerge", 200)) return;
+      tone(98, 0.36, "sawtooth", 0.11, 65.4, 0, 0.65);
+      tone(233.08, 0.32, "triangle", 0.09, 196.0, 0.06, 0.75);
+      tone(311.13, 0.38, "sine", 0.075, 293.66, 0.11, 0.85);
+    },
+    transcendBurst: function () {
+      if (!allowSfx("transcendBurst", 75)) return;
+      tone(587.33, 0.10, "triangle", 0.09, 1174.6, 0, 0.70);
+      tone(880.0, 0.16, "sine", 0.08, 1760.0, 0.025, 0.80);
+      noise(0.05, 0.055, 0, 0.35);
     },
     unlock: function () {
       const c = ensureCtx();

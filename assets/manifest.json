@@ -1,6 +1,6 @@
 {
-  "version": "2.6",
-  "note": "성불시켜드립니다 v2.6 LAN 최대 5인 협동 완성 + 멀티 전용 직업 파계승(염주/목탁/금강가사) + +5강 밸런스",
+  "version": "2.8.3",
+  "note": "성불시켜드립니다 v2.8.3 플레이어 3종 + NPC·인질 24종 도트 외관 리마스터 & 모션 업그레이드",
   "images": {
     "equip_spear": "assets/sprites/equip_spear.png",
     "equip_shotgun": "assets/sprites/equip_shotgun.png",

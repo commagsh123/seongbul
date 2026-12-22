@@ -3744,3 +3744,47 @@ html, body {
   border: 1px solid rgba(124, 242, 200, 0.45);
   border-radius: 4px;
 }
+
+
+/* =========================================================
+   v2.8.2 모바일 공격 드래그 조준(카이팅) & 결과 화면 기록 비교 배너
+   ========================================================= */
+.vbtn-atk {
+  overflow: visible;
+  font-size: 18px;
+}
+.vbtn-atk small {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 236, 178, 0.85);
+}
+.vbtn-atk .vbtn-atk-inner {
+  display: inline-block;
+  pointer-events: none;
+  transform: translate(var(--atk-dx, 0px), var(--atk-dy, 0px));
+  transition: transform 0.04s linear;
+}
+.vbtn-atk.aiming {
+  transform: none !important;
+  border-color: #ffe26a;
+  box-shadow: 0 0 22px rgba(255, 162, 72, 0.85), inset 0 0 14px rgba(255, 226, 106, 0.32);
+}
+
+.record-compare-banner {
+  margin: -2px 0 10px;
+  padding: 8px 14px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, rgba(168, 42, 48, 0.34), rgba(212, 138, 36, 0.34));
+  border: 1.5px solid rgba(255, 186, 86, 0.72);
+  color: #fff2cc;
+  font-size: 13px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.2px;
+}
+.record-compare-banner.is-new-best {
+  background: linear-gradient(90deg, rgba(36, 128, 92, 0.42), rgba(226, 172, 42, 0.42));
+  border-color: #ffe26a;
+  color: #fff9db;
+  box-shadow: 0 0 14px rgba(255, 226, 106, 0.35);
+}

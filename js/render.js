@@ -503,6 +503,7 @@ BES.Render = (function () {
     g.save();
     g.globalAlpha = 0.86;
     g.translate(al.x, al.y + 12 * sc);
+    g.scale((al.facing && al.facing < 0) ? -1 : 1, 1);
     if (BES.Assets && BES.Assets.getSheet(hKey)) {
       BES.Assets.drawSheetFrame(g, hKey, hFrame, -hdSz / 2, -hdSz + 10 + bob * 0.5, hdSz, hdSz);
       g.globalCompositeOperation = "lighter";
@@ -1168,22 +1169,36 @@ BES.Render = (function () {
     const hKey = "hostage_" + h.typeId + (h.broken ? "_b" : "_f");
     const hFrame = Math.floor(h.animTime || 0) % 4;
     const hdSz = Math.round(48 * h.scale);
-    // v2.0 동작 탄력 (Squash & Stretch): 돌진 웅크림/뻗음 · 피격 찌그러짐 · 보행 탄성
+    // v2.8.3 리마스터 NPC 모션: 이동/공격 방향 좌우 반전 + 돌진 웅크림/뻗음 + 주행 기울임 + 시전 부유
+    const cosFace = Math.cos(h.facingAngle || 0);
+    if (Math.abs(cosFace) > 0.14) h._faceDir = cosFace < 0 ? -1 : 1;
+    const hFace = h._faceDir || 1;
+
     let hSx = 1.0, hSy = 1.0, hTilt = 0;
-    if (h.hurtFlash > 0) { hSx = 1.15; hSy = 0.86; }
-    else if (h.lungePhase === "windup") { hSx = 1.13; hSy = 0.85; }
-    else if (h.lungePhase === "dash") { hSx = 0.90; hSy = 1.14; }
-    else if (h.stunTimer <= 0 && h.bindTimer <= 0) {
-      const sq = Math.sin((h.bobPhase || 0) * 1.4) * 0.04;
+    if (h.hurtFlash > 0) {
+      hSx = 1.18; hSy = 0.84;
+      hTilt = -hFace * 0.10;
+    } else if (h.lungePhase === "windup" || h.dogWarn) {
+      hSx = 1.20; hSy = 0.78;
+      hTilt = -hFace * 0.11;
+    } else if (h.lungePhase === "dash" || h.dogDash) {
+      hSx = 1.18; hSy = 0.86;
+      hTilt = hFace * 0.15;
+    } else if (h.chargeTimer > 0) {
+      const chPulse = Math.sin((h.bobPhase || 0) * 4.5) * 0.06;
+      hSx = 1 - chPulse; hSy = 1 + chPulse;
+      hTilt = -hFace * 0.05;
+    } else if (h.stunTimer <= 0 && h.bindTimer <= 0) {
+      const sq = Math.sin((h.bobPhase || 0) * 1.5) * 0.045;
       hSx = 1 - sq; hSy = 1 + sq;
-      hTilt = Math.sin((h.bobPhase || 0) * 0.7) * 0.045;
+      hTilt = hFace * 0.055 + Math.sin((h.bobPhase || 0) * 0.8) * 0.035;
     }
     const mimicGlitching = !!(h.isMimic && ((h.mimicGlitchClock || 0) >= 1.22));
     const glitchJx = mimicGlitching ? (Math.sin((h.bobPhase || 0) * 45) * 4.5) : 0;
     g.save();
     g.translate(h.x + glitchJx, h.y + 12 * h.scale);
     g.rotate(hTilt);
-    g.scale(hSx, hSy);
+    g.scale(hFace * hSx, hSy);
     if (BES.Assets && BES.Assets.getSheet(hKey)) {
       BES.Assets.drawSheetFrame(g, hKey, hFrame, -hdSz / 2, -hdSz + 10 + bob * 0.5, hdSz, hdSz);
       if (h.hurtFlash > 0 || mimicGlitching) {
@@ -1400,6 +1415,71 @@ BES.Render = (function () {
     g.restore();
   }
 
+  // v2.8.3 2차 물리 모션: 이동 반대 방향 + 바람에 나부끼는 의상 파츠 (무사 붉은 댕기 · 포수 갓끈 · 파계승 가사 자락)
+  function drawPlayerClothTrail(g, p, time) {
+    const face = (p.facing && p.facing < 0) ? -1 : 1;
+    const vx = p.vx || 0;
+    const vy = p.vy || 0;
+    const spd = Math.hypot(vx, vy);
+    const wind = Math.sin(time * (spd > 12 ? 15 : 5.5) + (p.pid || 0) * 1.7);
+    const dragX = Math.max(-16, Math.min(16, -vx * 0.065)) - face * (spd > 12 ? 7 : 3);
+    const dragY = Math.max(-8, Math.min(8, -vy * 0.04));
+
+    g.save();
+    if (p.stealthTimer > 0) g.globalAlpha = 0.42;
+    g.lineCap = "round";
+    if (p.classId === "warrior") {
+      // 무사: 뒤통수에서 나부끼는 붉은 댕기 리본 (2가닥)
+      const ax = p.x - face * 5;
+      const ay = p.y - 12;
+      g.strokeStyle = "#b8202e";
+      g.lineWidth = 3.2;
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.quadraticCurveTo(ax + dragX * 0.65, ay + 4 + dragY * 0.5 + wind * 2.5, ax + dragX * 1.15, ay + 9 + dragY + wind * 4.2);
+      g.stroke();
+      g.strokeStyle = "#ff5e6c";
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(ax, ay + 1);
+      g.quadraticCurveTo(ax + dragX * 0.55, ay + 6 + dragY * 0.4 - wind * 2.0, ax + dragX * 0.95, ay + 12 + dragY - wind * 3.0);
+      g.stroke();
+    } else if (p.classId === "gunner") {
+      // 포수: 흑립 아래로 흩날리는 황금 갓끈 + 도포 자락
+      const ax = p.x - face * 3;
+      const ay = p.y - 11;
+      g.strokeStyle = "rgba(38, 44, 66, 0.85)";
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(p.x - face * 4, p.y + 4);
+      g.quadraticCurveTo(p.x - face * 4 + dragX * 0.7, p.y + 9 + dragY * 0.5, p.x - face * 4 + dragX * 1.05, p.y + 13 + dragY + wind * 2.4);
+      g.stroke();
+      g.strokeStyle = "#f2c654";
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.quadraticCurveTo(ax + dragX * 0.5, ay + 5 + wind * 2.2, ax + dragX * 0.88, ay + 10 + dragY + wind * 3.4);
+      g.stroke();
+    } else if (p.classId === "monk") {
+      // 파계승: 어깨에서 길게 나부끼는 주황·금빛 가사 자락
+      const ax = p.x - face * 6;
+      const ay = p.y - 3;
+      g.strokeStyle = "#d96c1f";
+      g.lineWidth = 5.2;
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.quadraticCurveTo(ax + dragX * 0.65, ay + 5 + dragY * 0.5 + wind * 2.4, ax + dragX * 1.20, ay + 10 + dragY + wind * 4.0);
+      g.stroke();
+      g.strokeStyle = "#ffe26a";
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(ax, ay + 1);
+      g.quadraticCurveTo(ax + dragX * 0.62, ay + 6 + dragY * 0.5 + wind * 2.4, ax + dragX * 1.15, ay + 11 + dragY + wind * 3.8);
+      g.stroke();
+    }
+    g.restore();
+  }
+
   function drawRemotePlayers(g, state, time) {
     if (!state.isMulti || !state.players || state.players.length <= 1) return;
     const saved = state.player;
@@ -1429,12 +1509,18 @@ BES.Render = (function () {
       let rTilt = 0;
       if ((rp.dashTimer || 0) > 0) { rSx = 1.16; rSy = 0.86; }
       else if ((rp.hurtFlash || 0) > 0) { rSx = 1.14; rSy = 0.88; }
-      else if ((rp.swingVisual || 0) > 0.06 || (rp.gunRecoil || 0) > 0.03) { rSx = 1.07; rSy = 0.94; }
-      else if (rMoving) {
-        const st = Math.sin((rp.walkTime || 0) * 1.15) * 0.035;
+      else if ((rp.swingVisual || 0) > 0.05 || (rp.thrustVisual || 0) > 0.05 || (rp.beadPunchVisual || 0) > 0.04) {
+        rSx = 1.12; rSy = 0.91;
+        rTilt = (rp.facing < 0 ? -0.11 : 0.11);
+      } else if ((rp.gunRecoil || 0) > 0.03) {
+        rSx = 0.94; rSy = 1.06;
+        rTilt = (rp.facing < 0 ? 0.09 : -0.09);
+      } else if (rMoving) {
+        const st = Math.sin((rp.walkTime || 0) * 1.15) * 0.04;
         rSx = 1 - st; rSy = 1 + st;
-        rTilt = Math.max(-0.075, Math.min(0.075, (rp.vx || 0) / 2800));
+        rTilt = Math.max(-0.09, Math.min(0.09, (rp.vx || 0) / 2300));
       }
+      drawPlayerClothTrail(g, rp, time);
       g.save();
       g.translate(rp.x, rp.y + 12);
       g.rotate(rTilt);
@@ -1599,21 +1685,33 @@ BES.Render = (function () {
     g.ellipse(p.x + shOffX, p.y + 16 + shOffY, 14, 5, 0, 0, Math.PI * 2);
     g.fill();
 
-    // v2.0 대기 호흡 + 이동 기울임 + 대시/피격 동작 탄력 (Squash & Stretch)
+    // v2.8.3 리마스터 모션: 대기 호흡 + 달리기 기울임 + 공격 전진/사격 반동 포즈 + 나부끼는 2차 의상 파츠
     const speedMag = Math.hypot(p.vx || 0, p.vy || 0);
     const moving = speedMag > 10;
-    let pSx = 1.0, pSy = moving ? 1.0 : (1.0 + Math.sin(time * 4.2) * 0.032);
+    const breath = moving ? 0 : Math.sin(time * 4.6) * 0.038;
+    let pSx = 1.0 - breath * 0.5, pSy = 1.0 + breath;
     let pTilt = 0;
-    if (p.dashTimer > 0) { pSx = 1.16; pSy = 0.86; }
-    else if (p.hurtFlash > 0) { pSx = 1.14; pSy = 0.88; }
-    else if (p.swingVisual > 0.08 || p.gunRecoil > 0.04) { pSx = 1.07; pSy = 0.94; }
-    else if (moving) {
-      const stride = Math.sin(p.walkTime * 1.15) * 0.035;
+    const aimSide = Math.cos(p.aimAngle || 0) >= 0 ? 1 : -1;
+    if (p.dashTimer > 0) {
+      pSx = 1.20; pSy = 0.84;
+      pTilt = Math.max(-0.14, Math.min(0.14, (p.vx || 0) / 2000));
+    } else if (p.hurtFlash > 0) {
+      pSx = 1.16; pSy = 0.86;
+      pTilt = -aimSide * 0.08;
+    } else if (p.swingVisual > 0.05 || p.thrustVisual > 0.05 || p.beadPunchVisual > 0.04 || p.moktakVisual > 0.06) {
+      pSx = 1.13; pSy = 0.90;
+      pTilt = aimSide * 0.12;
+    } else if (p.gunRecoil > 0.03) {
+      pSx = 0.93; pSy = 1.07;
+      pTilt = -aimSide * 0.095;
+    } else if (moving) {
+      const stride = Math.sin(p.walkTime * 1.2) * 0.042;
       pSx = 1 - stride; pSy = 1 + stride;
-      pTilt = Math.max(-0.075, Math.min(0.075, (p.vx || 0) / 2800));
+      pTilt = Math.max(-0.095, Math.min(0.095, (p.vx || 0) / 2200));
     }
     const pSheetKey = "player_" + p.classId;
-    const walkFrame4 = moving ? (Math.floor(p.walkTime * 1.15) % 4) : 0;
+    const walkFrame4 = moving ? (Math.floor(p.walkTime * 1.2) % 4) : 0;
+    drawPlayerClothTrail(g, p, time);
     g.save();
     if (p.stealthTimer > 0) g.globalAlpha = 0.42;
     g.translate(p.x, p.y + 12);
@@ -1702,11 +1800,13 @@ BES.Render = (function () {
     } else {
       const rec = p.gunRecoil > 0 ? (useSpecW ? -8 : -5) : 0;
       if (useSpecW) {
-        g.fillStyle = "#7a4a2a"; g.fillRect(4 + rec, -2, 10, 6);
-        g.fillStyle = "#d9a94e"; g.fillRect(13 + rec, -4, 7, 6);
-        g.fillStyle = "#485266"; g.fillRect(19 + rec, -5, 17, 6);
-        g.fillStyle = "#8a98ad"; g.fillRect(20 + rec, -4, 15, 2);
-        g.fillStyle = "#ffe26a"; g.fillRect(26 + rec, 2, 5, 7);
+        // v2.8.2 곡사 도탄총 (조선 화승총): 긴 철제 총신 + 황동 띠 + 붉은 화승 불씨
+        g.fillStyle = "#7a4526"; g.fillRect(3 + rec, -1, 14, 5);
+        g.fillStyle = "#4b556b"; g.fillRect(12 + rec, -3, 27, 4);
+        g.fillStyle = "#a2b4cf"; g.fillRect(14 + rec, -3, 24, 1.5);
+        g.fillStyle = "#f0c259"; g.fillRect(16 + rec, -3.5, 3, 5); g.fillRect(26 + rec, -3.5, 3, 5); g.fillRect(36 + rec, -4, 3, 6);
+        g.fillStyle = "#ff5c44"; g.fillRect(11 + rec, -6, 3, 3);
+        g.fillStyle = "#ffe26a"; g.fillRect(12 + rec, -5, 2, 2);
         if (p.muzzleFlash > 0) {
           g.fillStyle = "rgba(255, 186, 66, 0.78)";
           g.beginPath(); g.moveTo(36, 0); g.lineTo(58, -14); g.lineTo(54, 0); g.lineTo(58, 14); g.closePath(); g.fill();
@@ -2057,12 +2157,16 @@ BES.Render = (function () {
           g.fillStyle = "#e6faff";
           g.beginPath(); g.arc(pr.x, pr.y, pr.r + 1, 0, Math.PI * 2); g.fill();
         } else {
-          if (pr.focused) {
-            g.strokeStyle = "rgba(255, 226, 106, 0.72)";
-            g.lineWidth = 2;
-            g.beginPath(); g.moveTo(pr.x, pr.y); g.lineTo(pr.x - pr.vx * 0.025, pr.y - pr.vy * 0.025); g.stroke();
+          if (pr.ricochetCount > 0) {
+            g.strokeStyle = pr.ricochetCount >= 2 ? "rgba(124, 242, 200, 0.92)" : "rgba(255, 226, 106, 0.92)";
+            g.lineWidth = 3.5;
+            g.beginPath(); g.moveTo(pr.x, pr.y); g.lineTo(pr.x - pr.vx * 0.038, pr.y - pr.vy * 0.038); g.stroke();
+          } else if (pr.focused || pr.ricochetGun) {
+            g.strokeStyle = pr.ricochetGun ? "rgba(255, 186, 72, 0.75)" : "rgba(255, 226, 106, 0.72)";
+            g.lineWidth = 2.2;
+            g.beginPath(); g.moveTo(pr.x, pr.y); g.lineTo(pr.x - pr.vx * 0.026, pr.y - pr.vy * 0.026); g.stroke();
           }
-          g.fillStyle = pr.crit ? "#ffe26a" : "#fff1c2";
+          g.fillStyle = pr.color || (pr.crit ? "#ffe26a" : "#fff1c2");
           g.beginPath(); g.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2); g.fill();
         }
       } else if (pr.kind === "swordWave") {
@@ -2084,13 +2188,11 @@ BES.Render = (function () {
         g.fillStyle = "#d92b2b"; g.fillRect(-2, -5, 4, 10);
         g.restore();
       } else {
-        const nCol = pr.color || "#d66bff";
+        const nCol = pr.color || "#ff4d94";
+        g.fillStyle = "rgba(18, 4, 22, 0.82)";
+        g.beginPath(); g.arc(pr.x, pr.y, pr.r + 3.2, 0, Math.PI * 2); g.fill();
         g.fillStyle = nCol;
-        g.globalAlpha = 0.35;
-        g.beginPath(); g.arc(pr.x, pr.y, pr.r + 3.5, 0, Math.PI * 2); g.fill();
-        g.globalAlpha = 1;
-        g.fillStyle = nCol;
-        g.beginPath(); g.arc(pr.x, pr.y, pr.r + 0.8, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(pr.x, pr.y, pr.r + 1.2, 0, Math.PI * 2); g.fill();
         g.fillStyle = "#ffffff";
         g.beginPath(); g.arc(pr.x, pr.y, pr.r * 0.58, 0, Math.PI * 2); g.fill();
       }
@@ -2971,6 +3073,73 @@ BES.Render = (function () {
     g.restore();
   }
 
+  // v2.8.2 모바일 공격 드래그 조준선 (후퇴 사격/카이팅 시 직관적 조준)
+  function drawMobileAttackAim(g, state, time) {
+    const p = state.player;
+    if (!p || p.dead || state.mode !== "playing") return;
+    const inp = BES.Input.getState();
+    if (!inp || !inp.attackAiming || (inp.attackAimPower || 0) < 0.25) return;
+    const ang = inp.attackAimAngle;
+    const len = p.classId === "gunner" ? 280 : (p.classId === "warrior" ? 135 : 95);
+    const ex = p.x + Math.cos(ang) * len;
+    const ey = p.y + Math.sin(ang) * len;
+    g.save();
+    g.strokeStyle = "rgba(255, 118, 88, 0.22)";
+    g.lineWidth = 12;
+    g.lineCap = "round";
+    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(ex, ey); g.stroke();
+    g.strokeStyle = "rgba(255, 194, 102, 0.85)";
+    g.lineWidth = 2.4;
+    g.setLineDash([8, 6]);
+    g.lineDashOffset = -time * 42;
+    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(ex, ey); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = "#ffae42";
+    g.beginPath(); g.arc(ex, ey, 4.5, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  // v2.8.2 1채 10초 초보자 현장 말풍선 안내 (핵 타격·첫 성불 시 자동 종료)
+  function drawStage1FieldGuide(g, state, time) {
+    const b = state.building;
+    if (!b || b.stageNum !== 1 || !state.fieldGuideTimer || state.fieldGuideTimer <= 0 || state.mode !== "playing") return;
+    const alpha = Math.min(1, state.fieldGuideTimer / 1.2);
+    const bob = Math.sin(time * 5.5) * 3;
+
+    function drawBubble(x, y, text, borderCol, textCol) {
+      g.save();
+      g.globalAlpha = alpha;
+      g.font = "900 12px 'Malgun Gothic', sans-serif";
+      const tw = g.measureText(text).width;
+      const bw = tw + 18, bh = 24;
+      const bx = x - bw / 2, by = y - bh;
+      g.fillStyle = "rgba(12, 11, 22, 0.90)";
+      g.strokeStyle = borderCol;
+      g.lineWidth = 2;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(bx, by, bw, bh, 6);
+      else g.rect(bx, by, bw, bh);
+      g.fill(); g.stroke();
+      g.beginPath();
+      g.moveTo(x - 6, y); g.lineTo(x + 6, y); g.lineTo(x, y + 7); g.closePath();
+      g.fill();
+      g.textAlign = "center";
+      g.fillStyle = textCol;
+      g.fillText(text, x, by + 16);
+      g.restore();
+    }
+
+    if (!state.fieldGuideCoreDone && b.core) {
+      drawBubble(b.core.cx, b.core.y - 16 + bob, "⚔ 여기를 공격해 부적 획득!", "#ffe26a", "#ffe26a");
+    }
+    if (!state.fieldGuideHostageDone && state.hostages && state.hostages.length > 0) {
+      const fh = state.hostages[0];
+      if (fh && !fh.isMimic) {
+        drawBubble(fh.x, fh.y - 34 + bob, "📜 무기 금지 · 부적으로 성불!", "#7cf2c8", "#a6ffde");
+      }
+    }
+  }
+
   function drawIndoorScene(ctx, state, time) {
     const b = state.building;
     const cam = BES.Camera.get();
@@ -3015,6 +3184,7 @@ BES.Render = (function () {
     drawMergeCluster(ctx, b, time);
     drawSealBarrierChains(ctx, b, state, time);
     drawHostageDangerRings(ctx, state, time);
+    drawMobileAttackAim(ctx, state, time);
     drawTalismanHighlight(ctx, state, time);
 
     // 5. Y-Sorting 깊이 정렬 리스트 (기둥 · 악령핵 · 화톳불 · 신수 · 인질 · 플레이어)
@@ -3160,6 +3330,8 @@ BES.Render = (function () {
       ctx.fillRect(wx, wy, w.r, w.r);
     }
     ctx.globalAlpha = 1;
+
+    drawStage1FieldGuide(ctx, state, time);
 
     // 플로팅 텍스트 (뷰포트 컬링 + 상태 전환 최소화)
     if (state.floatTexts.length > 0) {

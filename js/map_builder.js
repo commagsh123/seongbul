@@ -299,40 +299,9 @@ BES.MapBuilder = (function () {
       }
     }
 
-    // v2.8.0 7채 이상 일반 채 및 보스 복합 기믹(pillar_beams): 기둥 간 주기적 저주 광선
-    const pillarBeams = [];
-    if (((!isBoss && stageSpec.num >= 7) || bossSubGimmick === "pillar_beams") && pillars.length >= 2) {
-      const candPairs = [];
-      for (let i = 0; i < pillars.length; i++) {
-        for (let j = i + 1; j < pillars.length; j++) {
-          const ax = pillars[i].x + pillars[i].w / 2, ay = pillars[i].y + pillars[i].h * 0.6;
-          const bx = pillars[j].x + pillars[j].w / 2, by = pillars[j].y + pillars[j].h * 0.6;
-          const d = Math.hypot(bx - ax, by - ay);
-          if (d < 150 || d > 540) continue;
-          const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
-          if (Math.hypot(mx - coreCx, my - coreCy) < 70) continue;
-          candPairs.push({ i: i, j: j, x1: Math.round(ax), y1: Math.round(ay), x2: Math.round(bx), y2: Math.round(by) });
-        }
-      }
-      for (let k = candPairs.length - 1; k > 0; k--) {
-        const rj = Math.floor(rng() * (k + 1));
-        const tmp = candPairs[k]; candPairs[k] = candPairs[rj]; candPairs[rj] = tmp;
-      }
-      const maxBeams = (stageSpec.num >= 10 || bossSubGimmick === "pillar_beams") ? 2 : 1;
-      for (let k = 0; k < Math.min(maxBeams, candPairs.length); k++) {
-        const pr = candPairs[k];
-        pillarBeams.push({
-          x1: pr.x1, y1: pr.y1, x2: pr.x2, y2: pr.y2,
-          phase: "idle",
-          timer: 2.8 + k * 1.6,
-          hitCd: 0
-        });
-      }
-    }
-
-    // v2.8.0 6채 이상 일반 채 확률적 '압사 전각' (사방 내벽 수축 · 벽 타격으로 밀어내기 · 최소 안전통로 보장)
+    // v2.8.2 후반부 기믹 교통정리: '압사 전각'과 '기둥 저주 광선'은 상호 배타로 배치해 시각 과부하 원천 차단!
     let crushing = null;
-    if (!isBoss && stageSpec.num >= 6 && rng() < 0.40) {
+    if (!isBoss && stageSpec.num >= 6 && rng() < 0.36) {
       let maxInX = Math.min(145, Math.floor((innerW - 560) * 0.42));
       let maxInY = Math.min(92, Math.floor((innerH - 350) * 0.42));
       for (let pi = 0; pi < pillars.length; pi++) {
@@ -353,13 +322,47 @@ BES.MapBuilder = (function () {
           speedY: 3.1 + Math.min(1.8, (stageSpec.num - 6) * 0.22),
           pushFlash: 0
         };
+        if (!forceBossMirror && rng() < 0.70) mirrorShield = null;
       }
     }
 
-    // v2.8.0 5채 이상 확률적 후반 돌발 미션 (붉은 촛대 3개 끄기 / 폭주 황금 인질)
+    // 7채 이상 일반 채(압사 전각 미발동 시) 및 보스 복합 기믹(pillar_beams): 기둥 간 주기적 저주 광선
+    const pillarBeams = [];
+    if (((!isBoss && !crushing && stageSpec.num >= 7) || bossSubGimmick === "pillar_beams") && pillars.length >= 2) {
+      const candPairs = [];
+      for (let i = 0; i < pillars.length; i++) {
+        for (let j = i + 1; j < pillars.length; j++) {
+          const ax = pillars[i].x + pillars[i].w / 2, ay = pillars[i].y + pillars[i].h * 0.6;
+          const bx = pillars[j].x + pillars[j].w / 2, by = pillars[j].y + pillars[j].h * 0.6;
+          const d = Math.hypot(bx - ax, by - ay);
+          if (d < 150 || d > 540) continue;
+          const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+          if (Math.hypot(mx - coreCx, my - coreCy) < 70) continue;
+          candPairs.push({ i: i, j: j, x1: Math.round(ax), y1: Math.round(ay), x2: Math.round(bx), y2: Math.round(by) });
+        }
+      }
+      for (let k = candPairs.length - 1; k > 0; k--) {
+        const rj = Math.floor(rng() * (k + 1));
+        const tmp = candPairs[k]; candPairs[k] = candPairs[rj]; candPairs[rj] = tmp;
+      }
+      const maxBeams = (bossSubGimmick === "pillar_beams") ? 2 : 1;
+      for (let k = 0; k < Math.min(maxBeams, candPairs.length); k++) {
+        const pr = candPairs[k];
+        pillarBeams.push({
+          x1: pr.x1, y1: pr.y1, x2: pr.x2, y2: pr.y2,
+          phase: "idle",
+          timer: 2.8 + k * 1.6,
+          hitCd: 0
+        });
+      }
+    }
+
+    // v2.8.2 후반 돌발 미션 교통정리: 기믹이 이미 몰린 채는 미션 과밀 억제, 촛대는 비압사 전각 전용
     let mission = null;
-    if (stageSpec.num >= 5 && rng() < 0.65) {
-      if (rng() < 0.55) {
+    const majorCount = (crushing ? 1 : 0) + (pillarBeams.length > 0 ? 1 : 0) + (mirrorShield ? 1 : 0);
+    const missionProb = majorCount >= 2 ? 0.32 : (crushing ? 0.35 : 0.62);
+    if (stageSpec.num >= 5 && rng() < missionProb) {
+      if (!crushing && rng() < 0.55) {
         const candles = [];
         const padX = 115, padY = 92;
         for (let ci = 0; ci < 3; ci++) {
