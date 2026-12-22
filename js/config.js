@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.8.8",
+  VERSION: "v2.8.9",
   HOF_API_URL: "https://script.google.com/macros/s/AKfycbwJPdiIrBcrIhonvC-tWl7lHRoRn_NgMvXBKR7CjnHwL2SZVmUdyXi5OAsVNI85TPGj/exec",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
@@ -266,15 +266,71 @@ BES.CONFIG = {
     }
   },
 
+  // v2.8.9 4대 히든 서약 (즉시 각성 + 최고 연속 도달 채수 영구 업적)
+  HIDDEN_VOWS: [
+    {
+      id: "no_hit",
+      name: "무결점",
+      shortName: "무결점",
+      icon: "🛡",
+      color: "#e6f4ff",
+      auraColor: "#d9eeff",
+      targetStage: 2,
+      titleName: "무결점의 퇴마사",
+      condText: "단 한 번도 피격 없이 2채 정화",
+      rewardText: "치명타 +15% · 공속 +15% + 백금 오라"
+    },
+    {
+      id: "no_ff",
+      name: "자비의 길",
+      shortName: "자비",
+      icon: "🪷",
+      color: "#7cf2c8",
+      auraColor: "#7cf2c8",
+      targetStage: 3,
+      titleName: "자비의 수호자",
+      condText: "인질을 단 한 번도 공격하지 않고 3채 정화",
+      rewardText: "성불 시 영혼석 +1 · 정화 시간 +1.5초 + 옥빛 오라"
+    },
+    {
+      id: "no_spend",
+      name: "금욕의 수행",
+      shortName: "금욕",
+      icon: "💎",
+      color: "#ffe26a",
+      auraColor: "#ffe26a",
+      targetStage: 3,
+      titleName: "금욕의 구도자",
+      condText: "영혼석을 단 한 번도 쓰지 않고 3채 정화",
+      rewardText: "보유 영혼석 ×1.5배 이자 · 공격력 +15% + 황금 오라"
+    },
+    {
+      id: "no_talisman",
+      name: "맨손의 기개",
+      shortName: "맨손",
+      icon: "🔥",
+      color: "#67d6ff",
+      auraColor: "#67d6ff",
+      targetStage: 2,
+      titleName: "맨손의 퇴마객",
+      condText: "성불부적을 단 한 번도 쓰지 않고 2채 정화",
+      rewardText: "즉시 부적 +4장 · 부적 속도/범위 +25% + 청빛 오라"
+    }
+  ],
+
   CODEX_TITLES: [
-    { name: "불멸의 퇴마사", desc: "무사망으로 3채 이상 정화 완료" },
-    { name: "무오폭 성자",   desc: "인질 소멸 업보 0회로 1채 이상 정화" },
-    { name: "검기 달인",     desc: "한 판에서 마기탄 검기 반사 5회 이상" },
-    { name: "급소 도사",     desc: "한 판에서 배후 급소 성불 5회 이상" },
-    { name: "신출귀몰",      desc: "한 판에서 간발의 회피 8회 이상" },
-    { name: "황금 복동이",   desc: "복주머니 동자 성불 달성" },
-    { name: "신명 강림",     desc: "한 판에서 퇴마 피버 2회 이상 발동" },
-    { name: "전각 정화자",   desc: "한 판에서 5채 이상 정화 달성" }
+    { name: "불멸의 퇴마사",   desc: "무사망으로 3채 이상 정화 완료" },
+    { name: "무오폭 성자",     desc: "인질 소멸 업보 0회로 1채 이상 정화" },
+    { name: "검기 달인",       desc: "한 판에서 마기탄 검기 반사 5회 이상" },
+    { name: "급소 도사",       desc: "한 판에서 배후 급소 성불 5회 이상" },
+    { name: "신출귀몰",        desc: "한 판에서 간발의 회피 8회 이상" },
+    { name: "황금 복동이",     desc: "복주머니 동자 성불 달성" },
+    { name: "신명 강림",       desc: "한 판에서 퇴마 피버 2회 이상 발동" },
+    { name: "전각 정화자",     desc: "한 판에서 5채 이상 정화 달성" },
+    { name: "무결점의 퇴마사", desc: "[서약] 단 한 번도 피격 없이 2채 정화 각성" },
+    { name: "자비의 수호자",   desc: "[서약] 인질 무오폭으로 3채 정화 각성" },
+    { name: "금욕의 구도자",   desc: "[서약] 영혼석 미사용으로 3채 정화 각성" },
+    { name: "맨손의 퇴마객",   desc: "[서약] 부적 미사용으로 2채 정화 각성" }
   ],
 
   // 유저 인원수(1~5인)별 건물(전장) 넓이 · 기둥 수 · 인질 보정

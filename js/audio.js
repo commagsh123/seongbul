@@ -878,6 +878,21 @@ BES.Audio = (function () {
       tone(880.0, 0.16, "sine", 0.08, 1760.0, 0.025, 0.80);
       noise(0.05, 0.055, 0, 0.35);
     },
+    vowAwaken: function () {
+      if (!allowSfx("vowAwaken", 120)) return;
+      tone(523.25, 0.14, "triangle", 0.095, 523.25, 0.00, 0.75);
+      tone(659.25, 0.14, "triangle", 0.095, 659.25, 0.07, 0.75);
+      tone(783.99, 0.16, "triangle", 0.100, 783.99, 0.14, 0.80);
+      tone(1046.5, 0.34, "sine",     0.110, 1046.5, 0.21, 0.85);
+      tone(1318.5, 0.30, "sine",     0.070, 1318.5, 0.24, 0.85);
+    },
+    vowBreak: function () {
+      if (!allowSfx("vowBreak", 120)) return;
+      noise(0.07, 0.085, 0.00, 0.45);
+      tone(740.0, 0.11, "triangle", 0.075, 415.0, 0.00, 0.65);
+      tone(523.25, 0.16, "sawtooth", 0.055, 246.94, 0.04, 0.70);
+      tone(311.13, 0.22, "sine", 0.060, 196.0, 0.09, 0.80);
+    },
     unlock: function () {
       const c = ensureCtx();
       if (c && c.state === "suspended") {

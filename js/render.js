@@ -1666,6 +1666,41 @@ BES.Render = (function () {
     g.arc(p.x, p.y, 76, 0, Math.PI * 2);
     g.fill();
 
+    // v2.8.9 4대 히든 서약 각성 전용 오라 (백금 · 옥빛 · 황금 · 청빛)
+    const vowDefs = (C && C.HIDDEN_VOWS) || [];
+    const activeAuras = [];
+    for (let vi = 0; vi < vowDefs.length; vi++) {
+      const vd = vowDefs[vi];
+      const isAwk = !!((p.awakenedVows && p.awakenedVows[vd.id]) || (state.vows && state.vows[vd.id] && state.vows[vd.id].awakened));
+      if (isAwk) activeAuras.push(vd);
+    }
+    if (activeAuras.length > 0) {
+      g.save();
+      for (let ai = 0; ai < activeAuras.length; ai++) {
+        const vd = activeAuras[ai];
+        const ringR = 23 + ai * 5 + Math.sin(time * 4.2 + ai * 1.4) * 2.2;
+        g.strokeStyle = vd.auraColor || vd.color;
+        g.globalAlpha = 0.42 + Math.sin(time * 5.0 + ai) * 0.16;
+        g.lineWidth = 2.0;
+        g.beginPath();
+        g.ellipse(p.x, p.y + 8, ringR, ringR * 0.56, 0, 0, Math.PI * 2);
+        g.stroke();
+
+        // 회전하는 영기 성광 구슬 2개
+        g.globalAlpha = 0.82;
+        g.fillStyle = vd.auraColor || vd.color;
+        for (let k = 0; k < 2; k++) {
+          const ang = time * (2.2 + ai * 0.45) + ai * 1.57 + k * Math.PI;
+          const ox = p.x + Math.cos(ang) * ringR;
+          const oy = p.y + 8 + Math.sin(ang) * (ringR * 0.56);
+          g.beginPath();
+          g.arc(ox, oy, 2.6, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      g.restore();
+    }
+
     // 가장 가까운 화톳불 반대쪽으로 미세하게 기우는 동적 광원 그림자
     let shOffX = 0, shOffY = 0;
     if (state.building && state.building.braziers) {

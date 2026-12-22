@@ -62,6 +62,9 @@ window.BES = window.BES || {};
     chapterMod: null,
     branchChoices: [],
     branchPickedIdx: 0,
+    vows: null,
+    vowRunNewBests: {},
+    onVowChanged: null,
     coreGuideTimer: 0,
     fieldGuideTimer: 0,
     fieldGuideCoreDone: false,
@@ -285,6 +288,29 @@ window.BES = window.BES || {};
       cnt++;
     }
 
+    // v2.8.9 4대 히든 서약 문양 (유지 중 은은하게 표시 · 각성 시 빛나는 배지 · 미각성 파기 시 제거)
+    if (state.vows && C.HIDDEN_VOWS) {
+      for (let vi = 0; vi < C.HIDDEN_VOWS.length; vi++) {
+        const vd = C.HIDDEN_VOWS[vi];
+        const rv = state.vows[vd.id];
+        if (!rv || (!rv.intact && !rv.awakened)) continue;
+        const chip = document.createElement("span");
+        chip.className = "vow-chip" + (rv.awakened ? " awakened" : "");
+        chip.style.borderColor = vd.color;
+        chip.style.color = vd.color;
+        if (rv.awakened) {
+          const streakStr = rv.intact ? (" " + (rv.maxIntactStage || state.clearedStages) + "채↑") : "";
+          chip.textContent = "★" + vd.icon + vd.shortName + streakStr;
+          chip.title = "[서약 각성 완료] " + vd.name + ": " + vd.rewardText + (rv.intact ? " (연속 유지 중!)" : " (각성 효과 유지)");
+        } else {
+          chip.textContent = vd.icon + vd.shortName + " " + Math.min(state.clearedStages || 0, vd.targetStage) + "/" + vd.targetStage;
+          chip.title = "[서약 유지 중] " + vd.name + " — " + vd.condText + " → " + vd.rewardText;
+        }
+        wrap.appendChild(chip);
+        cnt++;
+      }
+    }
+
     if ((state.streak || 0) >= 2) {
       const stB = BES.Entities.getStreakBonus ? BES.Entities.getStreakBonus(state) : null;
       const sChip = document.createElement("span");
@@ -430,13 +456,16 @@ window.BES = window.BES || {};
       { cls: "파계승 무기", def: C.EQUIPMENT.monk.weapon },
       { cls: "파계승 방패", def: C.EQUIPMENT.monk.shield }
     ];
-    const totalCount = hKeys.length + eqList.length + C.RELICS.length + C.PASSIVES.length + C.CODEX_TITLES.length;
+    const vowList = C.HIDDEN_VOWS || [];
+    const vowRecs = BES.Systems.loadVowRecords ? BES.Systems.loadVowRecords() : {};
+    const totalCount = hKeys.length + eqList.length + C.RELICS.length + C.PASSIVES.length + C.CODEX_TITLES.length + vowList.length;
     let foundCount = 0;
     hKeys.forEach(function (k) { if ((cx.hostages[k] || 0) > 0) foundCount++; });
     eqList.forEach(function (it) { if (typeof cx.equips[it.def.id] === "number" && cx.equips[it.def.id] >= 0) foundCount++; });
     C.RELICS.forEach(function (r) { if ((cx.relics[r.id] || 0) > 0) foundCount++; });
     C.PASSIVES.forEach(function (p) { if (cx.passives[p.id]) foundCount++; });
     C.CODEX_TITLES.forEach(function (t) { if (cx.titles[t.name]) foundCount++; });
+    vowList.forEach(function (vd) { if (vowRecs[vd.id] && (vowRecs[vd.id].awakenedCount || 0) > 0) foundCount++; });
     if (progPill) {
       progPill.textContent = "수집률 " + Math.round((foundCount / Math.max(1, totalCount)) * 100) + "% (" + foundCount + "/" + totalCount + ")";
     }
@@ -493,6 +522,21 @@ window.BES = window.BES || {};
           '<div class="cx-head"><span class="jade-text">' + tag + '</span><span class="cyan-text">' + (has ? "획득 완료" : "미발견") + '</span></div>' +
           '<div class="cx-name" style="color:' + (has ? p.color : "#7e788a") + '">' + (has ? (p.icon + " " + p.name) : "???") + '</div>' +
           '<div class="cx-desc">' + (has ? p.shortDesc : "채 정화 전리품에서 획득하면 등록됩니다.") + '</div>';
+        grid.appendChild(card);
+      });
+    } else if (currentCodexTab === "vows") {
+      vowList.forEach(function (vd) {
+        const vr = vowRecs[vd.id] || { bestStage: 0, awakenedCount: 0 };
+        const unlocked = (vr.awakenedCount || 0) > 0;
+        const bestSt = vr.bestStage || 0;
+        const card = document.createElement("div");
+        card.className = "codex-card " + (unlocked ? "unlocked" : "locked");
+        card.innerHTML =
+          '<div class="cx-head"><span style="color:' + vd.color + '; font-weight:900;">' + vd.icon + ' 히든 서약</span>' +
+          '<span class="jade-text">' + (unlocked ? ("★ 각성 " + vr.awakenedCount + "회") : ("목표 " + vd.targetStage + "채")) + '</span></div>' +
+          '<div class="cx-name" style="color:' + (unlocked ? vd.color : "#c9c4d6") + '">' + vd.name + '</div>' +
+          '<div class="cx-desc">조건: ' + vd.condText + '<br>각성 보상: ' + vd.rewardText + '</div>' +
+          '<div class="vow-codex-best">🏆 최고 연속 도달: ' + (bestSt > 0 ? (bestSt + "채 유지") : "기록 없음") + '</div>';
         grid.appendChild(card);
       });
     } else {
@@ -594,6 +638,96 @@ window.BES = window.BES || {};
     renderLoadoutAndHiddenChips();
   }
 
+  function getAwakenedVowsMap() {
+    const out = {};
+    if (state.vows && C.HIDDEN_VOWS) {
+      for (let i = 0; i < C.HIDDEN_VOWS.length; i++) {
+        const id = C.HIDDEN_VOWS[i].id;
+        if (state.vows[id] && state.vows[id].awakened) out[id] = true;
+      }
+    }
+    return out;
+  }
+
+  function evaluateVowsOnStageClear(clearedStageNum) {
+    if (!state.vows || !C.HIDDEN_VOWS || !state.player) return [];
+    const newlyAwakenedList = [];
+    const newBestList = [];
+    let anyAwakened = false;
+
+    for (let i = 0; i < C.HIDDEN_VOWS.length; i++) {
+      const vd = C.HIDDEN_VOWS[i];
+      const rv = state.vows[vd.id];
+      if (!rv || !rv.intact) continue;
+
+      rv.maxIntactStage = Math.max(rv.maxIntactStage || 0, clearedStageNum);
+      const willAwaken = (!rv.awakened && clearedStageNum >= vd.targetStage);
+      if (willAwaken) {
+        rv.awakened = true;
+        anyAwakened = true;
+        if (!state.player.awakenedVows) state.player.awakenedVows = {};
+        state.player.awakenedVows[vd.id] = true;
+
+        let extraMsg = "";
+        if (vd.id === "no_spend") {
+          const curStones = state.player.soulStones || 0;
+          const interest = Math.max(1, Math.floor(curStones * 0.5));
+          state.player.soulStones = curStones + interest;
+          extraMsg = " (이자 +" + interest + "석 지급!)";
+        } else if (vd.id === "no_talisman") {
+          state.player.talismans = (state.player.talismans || 0) + 4;
+          extraMsg = " (부적 +4장 획득!)";
+        }
+        if (BES.Systems && BES.Systems.recordCodexTitles) {
+          BES.Systems.recordCodexTitles([vd.titleName]);
+        }
+        newlyAwakenedList.push({ def: vd, extraMsg: extraMsg });
+      }
+
+      if (BES.Systems && BES.Systems.commitVowStageRecord) {
+        const recRes = BES.Systems.commitVowStageRecord(vd.id, rv.maxIntactStage, willAwaken);
+        if (recRes && recRes.isNewBest) {
+          const prevRecorded = state.vowRunNewBests[vd.id];
+          state.vowRunNewBests[vd.id] = {
+            id: vd.id,
+            name: vd.name,
+            icon: vd.icon,
+            prevBest: prevRecorded ? prevRecorded.prevBest : recRes.prevBest,
+            newBest: rv.maxIntactStage
+          };
+          newBestList.push(state.vowRunNewBests[vd.id]);
+        }
+      }
+    }
+
+    if (anyAwakened) {
+      BES.Entities.recalcPlayerStats(state.player, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
+      if (BES.Audio && BES.Audio.vowAwaken) BES.Audio.vowAwaken();
+      const names = newlyAwakenedList.map(function (it) { return it.def.icon + it.def.name; }).join(", ");
+      showToast("✨ 히든 서약 각성! [" + names + "] — 보상 즉시 적용!");
+    } else if (newBestList.length > 0) {
+      const topNb = newBestList[0];
+      showToast("🏆 서약 신기록! [" + topNb.icon + topNb.name + "] 연속 " + topNb.newBest + "채 돌파!");
+    }
+
+    renderLoadoutAndHiddenChips();
+    return newlyAwakenedList;
+  }
+
+  function renderBriefingVowBanner(newlyAwakenedList) {
+    const el = document.getElementById("br-vow-banner");
+    if (!el) return;
+    if (!newlyAwakenedList || newlyAwakenedList.length === 0) {
+      el.classList.add("hidden");
+      el.innerHTML = "";
+      return;
+    }
+    el.innerHTML = newlyAwakenedList.map(function (it) {
+      return '<div>✨ <strong>히든 서약 각성 — ' + it.def.icon + ' ' + it.def.name + '</strong>: ' + it.def.rewardText + (it.extraMsg || "") + '</div>';
+    }).join("");
+    el.classList.remove("hidden");
+  }
+
   function enterOutdoorStage(stageNum, keepProgress, bannerMsg, fastSpawn) {
     state.stageNum = stageNum;
     if (stageNum > state.highestReach) state.highestReach = stageNum;
@@ -610,16 +744,19 @@ window.BES = window.BES || {};
     BES.Camera.reset(C.WIDTH, C.HEIGHT, C.WIDTH / 2, C.HEIGHT / 2);
 
     state.bossLootTimer = 0;
+    const kpOut = keepProgress ? Object.assign({}, keepProgress, { awakenedVows: getAwakenedVowsMap() }) : { awakenedVows: getAwakenedVowsMap() };
     state.player = BES.Entities.createPlayer(
       state.classId,
       state.diffId,
       state.upgrades,
-      keepProgress,
+      keepProgress ? kpOut : null,
       state.hiddenBuffStacks,
       state.relics,
       state.passives,
       state.equip
     );
+    state.player.awakenedVows = getAwakenedVowsMap();
+    BES.Entities.recalcPlayerStats(state.player, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
     const sp = fastSpawn ? state.outdoor.fastSpawnPos : state.outdoor.spawnPos;
     state.player.x = sp.x;
     state.player.y = sp.y;
@@ -641,10 +778,13 @@ window.BES = window.BES || {};
     if (stageNum > state.highestReach) state.highestReach = stageNum;
     state.outdoor = BES.MapBuilder.createOutdoorMap(stageNum, state.partySize);
     state.bossLootTimer = 0;
+    const kpIn = keepProgress ? Object.assign({}, keepProgress, { awakenedVows: getAwakenedVowsMap() }) : null;
     state.player = BES.Entities.createPlayer(
-      state.classId, state.diffId, state.upgrades, keepProgress,
+      state.classId, state.diffId, state.upgrades, kpIn,
       state.hiddenBuffStacks, state.relics, state.passives, state.equip
     );
+    state.player.awakenedVows = getAwakenedVowsMap();
+    BES.Entities.recalcPlayerStats(state.player, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
     const vReload = document.getElementById("vbtn-reload");
     if (state.classId === "gunner") vReload.classList.remove("hidden");
     else vReload.classList.add("hidden");
@@ -796,6 +936,9 @@ window.BES = window.BES || {};
     state.stageExorciseTotals = {};
     state.unlockedStageBuffs = {};
     state.hiddenBuffStacks = {};
+    state.vows = BES.Systems.createRunVows();
+    state.vowRunNewBests = {};
+    state.onVowChanged = function () { renderLoadoutAndHiddenChips(); };
 
     state.stats = {
       stageScore: 0, totalScore: 0,
@@ -958,6 +1101,7 @@ window.BES = window.BES || {};
       if (!state.equip.weaponOwned) {
         if (p.soulStones < baseCost) { BES.Audio.dryFire(); return; }
         p.soulStones -= baseCost;
+        BES.Entities.breakRunVow(state, "no_spend");
         state.equip.weaponOwned = true;
         state.equip.weaponLevel = 0;
         state.equip.activeWeapon = "special";
@@ -970,6 +1114,7 @@ window.BES = window.BES || {};
         const need = enhCosts[curLv] || 55;
         if (p.soulStones < need) { BES.Audio.dryFire(); return; }
         p.soulStones -= need;
+        BES.Entities.breakRunVow(state, "no_spend");
         state.equip.weaponLevel = curLv + 1;
         if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.weapon.id, state.equip.weaponLevel);
         if (BES.Audio.equipDrop) BES.Audio.equipDrop(); else BES.Audio.pickup();
@@ -979,6 +1124,7 @@ window.BES = window.BES || {};
       if (state.equip.shieldLevel < 0) {
         if (p.soulStones < baseCost) { BES.Audio.dryFire(); return; }
         p.soulStones -= baseCost;
+        BES.Entities.breakRunVow(state, "no_spend");
         state.equip.shieldLevel = 0;
         if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.shield.id, 0);
         BES.Entities.recalcPlayerStats(p, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
@@ -990,6 +1136,7 @@ window.BES = window.BES || {};
         const need = enhCosts[curLv] || 55;
         if (p.soulStones < need) { BES.Audio.dryFire(); return; }
         p.soulStones -= need;
+        BES.Entities.breakRunVow(state, "no_spend");
         state.equip.shieldLevel = curLv + 1;
         if (BES.Systems && BES.Systems.recordCodexEquip) BES.Systems.recordCodexEquip(eqCls.shield.id, state.equip.shieldLevel);
         BES.Entities.recalcPlayerStats(p, state.upgrades, state.hiddenBuffStacks, state.relics, state.passives);
@@ -1009,6 +1156,7 @@ window.BES = window.BES || {};
     const cost = item.baseCost + lv * item.costStep;
     if (p.soulStones < cost) return false;
     p.soulStones -= cost;
+    if (p === state.player) BES.Entities.breakRunVow(state, "no_spend");
     ups[item.id] = lv + 1;
     BES.Entities.recalcPlayerStats(p, ups, state.hiddenBuffStacks, p.relics || state.relics, p.passives || state.passives);
     return true;
@@ -1192,6 +1340,7 @@ window.BES = window.BES || {};
     if (state.mode !== "briefing" || state.rewardRerollUsed || !state.player) return;
     if (state.player.soulStones < 1) { BES.Audio.dryFire(); return; }
     state.player.soulStones -= 1;
+    BES.Entities.breakRunVow(state, "no_spend");
     state.rewardRerollUsed = true;
     const prevIds = state.rewardChoices.map(function (c) { return c.id; });
     state.rewardChoices = BES.Systems.generateRewardChoices(state, prevIds);
@@ -1237,6 +1386,7 @@ window.BES = window.BES || {};
     const b = state.building;
     state.clearedStages += 1;
     if (b && b.bossGimmick) state.stats.bossKills = (state.stats.bossKills || 0) + 1;
+    const newlyAwakenedVows = evaluateVowsOnStageClear(state.clearedStages);
 
     // 조기 정화 보상: 1분 제한 중 남은 초당 공적 +20, 경험치 +2!
     const remainSec = Math.max(0, Math.floor(state.stageTimeLeft));
@@ -1294,6 +1444,7 @@ window.BES = window.BES || {};
       "조기 정화 보너스(잔여 " + remainSec + "초): 공적 +" + speedScore + " · 경험치 +" + speedExp +
       "  |  남은 체력 " + Math.ceil(state.player.hp) + "/" + state.player.maxHp + " 그대로 계승 (다음 채 입장 " + state.player.level + "단 기준)";
     document.getElementById("btn-briefing-next").textContent = "선택 전리품 획득 & 제 " + (b.stageNum + 1) + " 채 즉시 돌입 [엔터]";
+    renderBriefingVowBanner(newlyAwakenedVows);
     renderRewardChoices();
     renderBranchChoices();
     modalBriefing.classList.remove("hidden");
@@ -1450,6 +1601,33 @@ window.BES = window.BES || {};
     const dailyPrefix = ((state.isDailyRun && BES.RNG) ? ("[📅 " + BES.RNG.getDailyKey() + "] ") : "") + (state.isMobileMode ? "[📱모바일] " : "");
     document.getElementById("go-title").textContent =
       dailyPrefix + (saved.isNewBest ? "★ 최고 기록 경신! 5분 퇴마 종료" : "5분 퇴마 작전 종료");
+    const goVowEl = document.getElementById("go-vow-summary");
+    if (goVowEl) {
+      const vowList = C.HIDDEN_VOWS || [];
+      const awkHtml = [];
+      const nbHtml = [];
+      for (let vi = 0; vi < vowList.length; vi++) {
+        const vd = vowList[vi];
+        const rv = state.vows && state.vows[vd.id];
+        if (rv && rv.awakened) {
+          awkHtml.push('<span class="vow-chip awakened" style="border-color:' + vd.color + '; color:' + vd.color + ';">★' + vd.icon + ' ' + vd.name + ' (' + (rv.maxIntactStage || vd.targetStage) + '채)</span>');
+        }
+        const nb = state.vowRunNewBests && state.vowRunNewBests[vd.id];
+        if (nb) {
+          nbHtml.push('<span class="vow-newbest-pill">🏆 신기록 갱신! ' + nb.icon + ' ' + nb.name + ' 최고 ' + nb.newBest + '채' + (nb.prevBest > 0 ? (' (기존 ' + nb.prevBest + '채)') : '') + '</span>');
+        }
+      }
+      if (awkHtml.length > 0 || nbHtml.length > 0) {
+        let html = "";
+        if (nbHtml.length > 0) html += '<div class="vow-summary-row">' + nbHtml.join("") + '</div>';
+        if (awkHtml.length > 0) html += '<div class="vow-summary-row"><span class="muted">이번 판 각성 서약:</span>' + awkHtml.join("") + '</div>';
+        goVowEl.innerHTML = html;
+        goVowEl.classList.remove("hidden");
+      } else {
+        goVowEl.innerHTML = "";
+        goVowEl.classList.add("hidden");
+      }
+    }
     const mvpRows = state.isMulti ? (BES.Net.isHost() ? buildMultiMvpRows() : state.multiMvpRows) : null;
     renderMultiMvpTable(mvpRows);
     renderBuildSummary();
@@ -2854,6 +3032,9 @@ window.BES = window.BES || {};
     state.stageExorciseTotals = {};
     state.unlockedStageBuffs = {};
     state.hiddenBuffStacks = {};
+    state.vows = BES.Systems.createRunVows();
+    state.vowRunNewBests = {};
+    state.onVowChanged = function () { renderLoadoutAndHiddenChips(); };
     state.stats = {
       stageScore: 0, totalScore: 0, stageDmgDealt: 0, totalDmgDealt: 0,
       stageDmgTaken: 0, totalDmgTaken: 0, stageExorcised: 0, totalExorcised: 0,
@@ -3524,6 +3705,9 @@ window.BES = window.BES || {};
         } else if (ev === "stage_clear") {
           state.multiWaitingShop = false;
           modalShop.classList.add("hidden");
+          state.clearedStages = (state.clearedStages || 0) + 1;
+          const cliAwakened = evaluateVowsOnStageClear(state.clearedStages);
+          renderBriefingVowBanner(cliAwakened);
           state.rewardRerollUsed = false;
           if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("REWARD_" + (state.stageNum || 1)); state.rewardChoices = BES.Systems.generateRewardChoices(state);
           state.rewardPickedIdx = 0;

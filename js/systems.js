@@ -88,6 +88,7 @@ BES.Systems = (function () {
       talismanDropAdd: 0.0,
       talismanSaveChance: 0.0,
       talismanSpdMult: 1.0,
+      talismanRadiusMult: 1.0,
       pickupRadius: 95,
       dropLifetimeAdd: 0,
       slowResist: 0.0,
@@ -165,6 +166,22 @@ BES.Systems = (function () {
     // 4) v2.4 시너지 공명 반영
     if (hasSynergy(rel, pas, "phantom_step")) {
       out.dashCdMult *= 0.75;
+    }
+
+    // 5) v2.8.9 4대 히든 서약 즉시 각성 버프 반영
+    const av = (player && player.awakenedVows) ? player.awakenedVows : null;
+    if (av) {
+      if (av.no_hit) {
+        out.critChance += 0.15;
+        out.aspd *= 1.15;
+      }
+      if (av.no_spend) {
+        out.atk *= 1.15;
+      }
+      if (av.no_talisman) {
+        out.talismanSpdMult *= 1.25;
+        out.talismanRadiusMult *= 1.25;
+      }
     }
 
     emit("onStatsComputed", { player: player, stats: out });
@@ -288,6 +305,54 @@ BES.Systems = (function () {
   const HOF_KEY = "seongbul_v1_1_hof";
   const SETTINGS_KEY = "seongbul_v1_1_settings";
   const CODEX_KEY = "seongbul_v2_1_codex";
+  const VOWS_KEY = "seongbul_v2_8_vows";
+
+  function loadVowRecords() {
+    const def = {};
+    const list = (BES.CONFIG && BES.CONFIG.HIDDEN_VOWS) || [];
+    for (let i = 0; i < list.length; i++) {
+      def[list[i].id] = { bestStage: 0, awakenedCount: 0 };
+    }
+    try {
+      const raw = localStorage.getItem(VOWS_KEY);
+      if (!raw) return def;
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== "object") return def;
+      for (let i = 0; i < list.length; i++) {
+        const id = list[i].id;
+        const item = p[id];
+        if (item && typeof item === "object") {
+          def[id] = {
+            bestStage: Math.max(0, Number(item.bestStage) || 0),
+            awakenedCount: Math.max(0, Number(item.awakenedCount) || 0)
+          };
+        }
+      }
+      return def;
+    } catch (_) { return def; }
+  }
+  function saveVowRecords(vr) {
+    try { localStorage.setItem(VOWS_KEY, JSON.stringify(vr)); } catch (_) {}
+  }
+  function createRunVows() {
+    const out = {};
+    const list = (BES.CONFIG && BES.CONFIG.HIDDEN_VOWS) || [];
+    for (let i = 0; i < list.length; i++) {
+      out[list[i].id] = { intact: true, awakened: false, maxIntactStage: 0, brokenAtStage: 0 };
+    }
+    return out;
+  }
+  function commitVowStageRecord(vowId, stageNum, newlyAwakened) {
+    const vr = loadVowRecords();
+    const cur = vr[vowId] || { bestStage: 0, awakenedCount: 0 };
+    const prevBest = cur.bestStage || 0;
+    const isNewBest = stageNum > prevBest;
+    if (isNewBest) cur.bestStage = stageNum;
+    if (newlyAwakened) cur.awakenedCount = (cur.awakenedCount || 0) + 1;
+    vr[vowId] = cur;
+    saveVowRecords(vr);
+    return { prevBest: prevBest, bestStage: cur.bestStage, isNewBest: isNewBest, awakenedCount: cur.awakenedCount };
+  }
 
   function loadCodex() {
     const def = { hostages: {}, relics: {}, passives: {}, titles: {}, equips: {} };
@@ -560,7 +625,8 @@ BES.Systems = (function () {
       records: loadRecords(),
       hof: loadHof(),
       settings: loadSettings(),
-      codex: loadCodex()
+      codex: loadCodex(),
+      vows: loadVowRecords()
     };
     return JSON.stringify(payload, null, 2);
   }
@@ -572,13 +638,23 @@ BES.Systems = (function () {
     if (Array.isArray(data.hof)) localStorage.setItem(HOF_KEY, JSON.stringify(data.hof.slice(0, 5)));
     if (data.settings) localStorage.setItem(SETTINGS_KEY, JSON.stringify(data.settings));
     if (data.codex) localStorage.setItem(CODEX_KEY, JSON.stringify(data.codex));
-    return { records: loadRecords(), hof: loadHof(), settings: loadSettings(), codex: loadCodex() };
+    if (data.vows) localStorage.setItem(VOWS_KEY, JSON.stringify(data.vows));
+    return { records: loadRecords(), hof: loadHof(), settings: loadSettings(), codex: loadCodex(), vows: loadVowRecords() };
   }
 
   // v1.2.0 출정 칭호 판별기 (명예의 전당 배지 연동)
   function evaluateRunTitles(state) {
     const st = state.stats || {};
     const titles = [];
+    const vowDefs = (BES.CONFIG && BES.CONFIG.HIDDEN_VOWS) || [];
+    if (state.vows) {
+      for (let vi = 0; vi < vowDefs.length; vi++) {
+        const vd = vowDefs[vi];
+        if (state.vows[vd.id] && state.vows[vd.id].awakened) {
+          titles.push(vd.titleName);
+        }
+      }
+    }
     if (state.clearedStages >= 3 && (st.totalDeaths || 0) === 0) titles.push("불멸의 퇴마사");
     if (state.clearedStages >= 1 && (st.totalKarma || 0) === 0) titles.push("무오폭 성자");
     if ((st.totalParries || 0) >= 5) titles.push("검기 달인");
@@ -619,6 +695,10 @@ BES.Systems = (function () {
     recordCodexPassive: recordCodexPassive,
     recordCodexTitles: recordCodexTitles,
     recordCodexEquip: recordCodexEquip,
+    loadVowRecords: loadVowRecords,
+    saveVowRecords: saveVowRecords,
+    createRunVows: createRunVows,
+    commitVowStageRecord: commitVowStageRecord,
     KEY_PRESETS: KEY_PRESETS
   };
 })();

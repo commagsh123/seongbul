@@ -538,6 +538,8 @@ BES.Entities = (function () {
       talismanDropAdd: 0.0,
       talismanSaveChance: 0.0,
       talismanSpdMult: 1.0,
+      talismanRadiusMult: 1.0,
+      awakenedVows: (keepProgress && keepProgress.awakenedVows) ? Object.assign({}, keepProgress.awakenedVows) : {},
       pickupRadius: 64,
       dropLifetimeAdd: 0,
       slowResist: 0.0,
@@ -655,6 +657,7 @@ BES.Entities = (function () {
     p.talismanDropAdd = st.talismanDropAdd;
     p.talismanSaveChance = st.talismanSaveChance;
     p.talismanSpdMult = st.talismanSpdMult;
+    p.talismanRadiusMult = st.talismanRadiusMult || 1.0;
     p.pickupRadius = st.pickupRadius;
     p.dropLifetimeAdd = st.dropLifetimeAdd;
     p.slowResist = st.slowResist;
@@ -998,6 +1001,30 @@ BES.Entities = (function () {
   // ---------------------------------------------------------
   // 플레이어 피해 / 경험치 (노힐 엄수 · 호신부 1회 무효화 · 해독 향낭)
   // ---------------------------------------------------------
+  // v2.8.9 4대 히든 서약 파기 처리 (이미 각성한 서약은 연속 기록만 마감하고 각성 효과는 계속 유지!)
+  function breakRunVow(state, vowId) {
+    if (!state || !state.vows || !state.vows[vowId]) return false;
+    const rv = state.vows[vowId];
+    if (!rv.intact) return false;
+    rv.intact = false;
+    rv.brokenAtStage = state.stageNum || 1;
+    const defs = (C && C.HIDDEN_VOWS) || [];
+    const def = defs.find(function (d) { return d.id === vowId; });
+    if (def) {
+      if (!rv.awakened) {
+        if (BES.Audio && BES.Audio.vowBreak) BES.Audio.vowBreak();
+        if (state.player && state.scene === "indoor") {
+          addFloatText(state, state.player.x, state.player.y - 46, "💔 서약 파기: " + def.name, "#ff8da3", false);
+        }
+        if (state.onToast) state.onToast("💔 [" + def.name + "] 서약이 깨졌습니다 (" + def.condText + ")");
+      } else {
+        if (state.onToast) state.onToast("📜 [" + def.name + "] 연속 기록 " + (rv.maxIntactStage || 0) + "채 마감 (각성 효과는 계속 유지)");
+      }
+    }
+    if (typeof state.onVowChanged === "function") state.onVowChanged(vowId, "broken");
+    return true;
+  }
+
   function damagePlayer(state, rawDmg, sourceLabel, applyPoisonDps, srcX, srcY, targetP) {
     const p = targetP || state.player;
     if (!p || p.dead) return;
@@ -1089,6 +1116,7 @@ BES.Entities = (function () {
     }
 
     p.hp = Math.max(0, p.hp - dmg);
+    if (p === state.player) breakRunVow(state, "no_hit");
     p.hurtFlash = 0.28;
     p.invulnTimer = 0.45;
     state.combo = 0;
@@ -1401,6 +1429,11 @@ BES.Entities = (function () {
         state.building.mission.status = "done";
         grantMissionEquipUpgrade(state, findPlayerByPid(state, actorPid));
       }
+      const mercyAwakened = !!((p.awakenedVows && p.awakenedVows.no_ff) || (state.vows && state.vows.no_ff && state.vows.no_ff.awakened));
+      if (mercyAwakened) {
+        soulDropVal += 1;
+        bonusSec += 1.5;
+      }
       if (allowSoulDrop) {
         if (state.chapterMod && state.chapterMod.id === "soul_rush") soulDropVal += 1;
         spawnDrop(state, "soul", h.x, h.y, soulDropVal);
@@ -1433,7 +1466,7 @@ BES.Entities = (function () {
       if (state.stageTimeLeft > 0) {
         const diffCap = (C.DIFFICULTIES[state.diffId] && C.DIFFICULTIES[state.diffId].stageTimeLimit) || C.STAGE_TIME_LIMIT;
         state.stageTimeLeft = Math.min(diffCap, state.stageTimeLeft + bonusSec);
-        timeBonusTxt = " (+" + bonusSec.toFixed(0) + "초)";
+        timeBonusTxt = " (+" + (Math.abs(bonusSec - Math.round(bonusSec)) < 0.05 ? bonusSec.toFixed(0) : bonusSec.toFixed(1)) + "초)";
       }
     }
 
@@ -1472,6 +1505,9 @@ BES.Entities = (function () {
       addFloatText(state, h.x, h.y - 22, "👹 의태 -" + mdmg, "#ff85a1", false);
       if (h.hp <= 0) killMimicGhost(state, h, idx, actorPid);
       return;
+    }
+    if (!actorPid || (state.player && actorPid === state.player.pid)) {
+      breakRunVow(state, "no_ff");
     }
     const dmg = Math.max(1, Math.round(rawDmg - h.def * 0.5));
     h.hp -= dmg;
@@ -2714,6 +2750,7 @@ BES.Entities = (function () {
       addFloatText(state, p.x, p.y - 26, "성불부적 없음!", "#ff9c7a", false);
       return;
     }
+    breakRunVow(state, "no_talisman");
 
     // 패시브 '부적 도사': 25% 확률로 부적 미소모!
     if (p.talismanSaveChance > 0 && Math.random() < p.talismanSaveChance) {
@@ -2745,7 +2782,7 @@ BES.Entities = (function () {
       y: p.y + Math.sin(angle) * 14,
       vx: Math.cos(angle) * spd,
       vy: Math.sin(angle) * spd,
-      r: 9 + extraR,
+      r: Math.round((9 + extraR) * (p.talismanRadiusMult || 1.0)),
       life: 1.5
     });
   }
@@ -2839,6 +2876,7 @@ BES.Entities = (function () {
     const cost = Math.max(1, Math.floor(p.soulStones / 2));
     const radius = getSkillQRadius(p.soulStones);
     p.soulStones -= cost;
+    breakRunVow(state, "no_spend");
     BES.Audio.skillQ();
     addShake(state, 5);
 
@@ -3583,6 +3621,7 @@ BES.Entities = (function () {
         p.poisonTick = 0.95;
         const pd = Math.max(2, Math.round(p.poisonDps));
         p.hp = Math.max(0, p.hp - pd);
+        breakRunVow(state, "no_hit");
         state.stats.stageDmgTaken += pd;
         state.stats.totalDmgTaken += pd;
         addFloatText(state, p.x, p.y - 20, "독 -" + pd, "#b7ff59", false);
@@ -5011,6 +5050,7 @@ BES.Entities = (function () {
     isWeaponTranscended: isWeaponTranscended,
     isShieldTranscended: isShieldTranscended,
     pickSmartTalismanTarget: pickSmartTalismanTarget,
-    computeMobileAutoAim: computeMobileAutoAim
+    computeMobileAutoAim: computeMobileAutoAim,
+    breakRunVow: breakRunVow
   };
 })();
