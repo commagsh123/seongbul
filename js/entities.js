@@ -36,7 +36,12 @@ BES.Entities = (function () {
     const buf = p._buf;
     const BUF_WIN = 0.12;
     if (inp.dashPressed) { buf.dash = BUF_WIN; inp.dashPressed = false; }
-    if (inp.talismanPressed) { buf.talisman = BUF_WIN; inp.talismanPressed = false; }
+    if (inp.talismanPressed) {
+      buf.talisman = BUF_WIN;
+      buf.talismanAngle = (typeof inp.talismanAngleOverride === "number") ? inp.talismanAngleOverride : null;
+      inp.talismanPressed = false;
+      inp.talismanAngleOverride = null;
+    }
     if (inp.tacticalFPressed) { buf.tacticalF = BUF_WIN; inp.tacticalFPressed = false; }
     if (inp.skillQPressed) { buf.skillQ = BUF_WIN; inp.skillQPressed = false; }
     if (inp.consumablePressed) { buf.consumable = BUF_WIN; inp.consumablePressed = false; }
@@ -48,8 +53,9 @@ BES.Entities = (function () {
       buf.dash = 0;
     }
     if (buf.talisman > 0 && state.scene === "indoor" && state.purifyAnim <= 0) {
-      throwTalisman(state);
+      throwTalisman(state, buf.talismanAngle);
       buf.talisman = 0;
+      buf.talismanAngle = null;
     }
     if (buf.tacticalF > 0 && p.tacticalCd <= 0 && state.scene === "indoor" && state.purifyAnim <= 0) {
       performTacticalF(state);
@@ -134,12 +140,12 @@ BES.Entities = (function () {
 
   function getEffectiveMagSize(p) {
     if (!p || p.classId !== "gunner") return 0;
-    return isUsingSpecialWeapon(p) ? Math.max(4, Math.round((p.magSize || 8) * 0.55)) : (p.magSize || 8);
+    return isUsingSpecialWeapon(p) ? Math.max(5, Math.round((p.magSize || 8) * 0.75)) : (p.magSize || 8);
   }
 
   function getEffectiveReloadTime(p) {
     if (!p || p.classId !== "gunner") return 0;
-    return isUsingSpecialWeapon(p) ? (p.reloadTime * 1.25) : p.reloadTime;
+    return isUsingSpecialWeapon(p) ? (p.reloadTime * 1.08) : p.reloadTime;
   }
 
   function getComboMult(combo) {
@@ -722,7 +728,8 @@ BES.Entities = (function () {
   }
 
   function addBurst(state, x, y, color, count) {
-    const avail = Math.max(0, 90 - state.particles.length);
+    const maxPt = (BES.Input && BES.Input.getState().touchMode) ? 55 : 90;
+    const avail = Math.max(0, maxPt - state.particles.length);
     const n = Math.min(count, avail > 0 ? avail : Math.min(count, 4));
     if (avail === 0 && n > 0 && state.particles.length >= n) state.particles.splice(0, n);
     for (let i = 0; i < n; i++) {
@@ -2012,7 +2019,8 @@ BES.Entities = (function () {
     if (p.classId === "warrior") {
       const useSpear = isUsingSpecialWeapon(p);
       const wLv = (p.equip && p.equip.weaponLevel > 0) ? p.equip.weaponLevel : 0;
-      const wAtkMult = useSpear ? (1.08 * (1 + wLv * 0.15)) : 1.0;
+      // v2.8.1 밸런스: 조선도(속1.0·공1.3·폭1.5) vs 조선창(속1.2·공1.2·사거리1.5·폭1.0)
+      const wAtkMult = useSpear ? (1.20 * (1 + wLv * 0.15)) : 1.30;
       const wCritAdd = useSpear ? (0.10 + wLv * 0.04) : 0;
       const isSwapStrike = p.swapBonusTimer > 0;
       if (isSwapStrike) {
@@ -2020,7 +2028,7 @@ BES.Entities = (function () {
         addFloatText(state, p.x, p.y - 42, "⚡ 발도 스위칭! (+25%)", "#ffe26a", false);
       }
       const effAtk = Math.round(p.atk * wAtkMult * (isSwapStrike ? 1.25 : 1.0));
-      p.attackCd = 1 / (useSpear ? (effAspd * 0.90) : effAspd);
+      p.attackCd = 1 / (useSpear ? (effAspd * 1.20) : effAspd);
       if (useSpear) {
         if (isSwapStrike && BES.Audio.swapStrikeWarrior) BES.Audio.swapStrikeWarrior();
         else if (BES.Audio.spearThrust) BES.Audio.spearThrust(); else BES.Audio.slash();
@@ -2063,7 +2071,7 @@ BES.Entities = (function () {
       if (useSwordSoul) p.swordSoulReady = false;
 
       const reach = useSpear
-        ? (118 + (useSwordSoul ? 38 : 0) + (isDashStrike ? 24 : 0))
+        ? (126 + (useSwordSoul ? 38 : 0) + (isDashStrike ? 24 : 0))
         : (C.CLASSES.warrior.base.range + (useSwordSoul ? 18 : 0) + (isDashStrike ? 22 : 0));
       const halfArc = (C.CLASSES.warrior.base.arc + (useSwordSoul ? 0.35 : 0)) * 0.5;
       const tipX = p.x + Math.cos(p.aimAngle) * reach;
@@ -2226,7 +2234,8 @@ BES.Entities = (function () {
     } else if (p.classId === "monk") {
       const useMoktak = isUsingSpecialWeapon(p);
       const wLv = (p.equip && p.equip.weaponLevel > 0) ? p.equip.weaponLevel : 0;
-      const wAtkMult = useMoktak ? (1.05 * (1 + wLv * 0.15)) : 1.0;
+      // v2.8.1 밸런스: 염주(속1.15·공1.0·단일) vs 퇴마 목탁(속1.0·공1.2·광역 폭1.7+경직)
+      const wAtkMult = useMoktak ? (1.20 * (1 + wLv * 0.15)) : 1.0;
       const wCritAdd = useMoktak ? (0.08 + wLv * 0.04) : 0;
       const hasMercy = BES.Systems.hasPassive(p.passives || state.passives, "mercy_aura");
       const isSwapStrike = p.swapBonusTimer > 0;
@@ -2238,7 +2247,7 @@ BES.Entities = (function () {
       if (usePower) p.monkKarmaReady = false;
 
       const effAtk = Math.round(p.atk * wAtkMult * (hasMercy ? 1.25 : 1.0) * (isSwapStrike ? 1.25 : 1.0));
-      p.attackCd = 1 / (useMoktak ? (effAspd * 0.88) : effAspd);
+      p.attackCd = 1 / (useMoktak ? effAspd : (effAspd * 1.15));
       const isCrit = usePower || (Math.random() < (p.critChance + bonusCrit + wCritAdd));
 
       if (useMoktak) {
@@ -2251,7 +2260,7 @@ BES.Entities = (function () {
 
       // 범종/향로 상호작용은 보조 역할로 허용
       const mokTrans = useMoktak && isWeaponTranscended(p);
-      const reach = useMoktak ? ((mokTrans ? 120 : 92) + (usePower ? 24 : 0)) : (C.CLASSES.monk.base.range + (usePower ? 14 : 0));
+      const reach = useMoktak ? ((mokTrans ? 124 : 96) + (usePower ? 24 : 0)) : (C.CLASSES.monk.base.range + (usePower ? 14 : 0));
       const punchX = p.x + Math.cos(p.aimAngle) * (useMoktak ? 24 : 32);
       const punchY = p.y + Math.sin(p.aimAngle) * (useMoktak ? 24 : 32);
       if (b.bell && !b.bell.rung && dist(punchX, punchY, b.bell.x, b.bell.y) <= reach * 0.7 + b.bell.r) ringBronzeBell(state);
@@ -2321,18 +2330,20 @@ BES.Entities = (function () {
         return;
       }
 
-      const useShotgun = isUsingSpecialWeapon(p);
+      // v2.8.1 포수 밸런스: 개조 권총(속1.2·공1.0·사거리3.0) vs 곡사 도탄총(속1.0·직사1.1/도탄1.5·벽/기둥 반사 유도!)
+      const useRicochetGun = isUsingSpecialWeapon(p);
       const wLv = (p.equip && p.equip.weaponLevel > 0) ? p.equip.weaponLevel : 0;
+      const isRicTrans = useRicochetGun && isWeaponTranscended(p);
       if (p.galeTimer <= 0) p.ammo -= 1;
-      p.attackCd = 1 / (useShotgun ? (effAspd * 0.58) : effAspd);
-      p.muzzleFlash = useShotgun ? 0.14 : 0.08;
-      p.gunRecoil = useShotgun ? 0.20 : 0.12;
+      p.attackCd = 1 / (useRicochetGun ? effAspd : (effAspd * 1.20));
+      p.muzzleFlash = useRicochetGun ? 0.13 : 0.08;
+      p.gunRecoil = useRicochetGun ? 0.17 : 0.11;
       if (p.swapBonusTimer > 0 && BES.Audio.swapShotGunner) {
         BES.Audio.swapShotGunner();
-        addShake(state, useShotgun ? 4.8 : 3.2);
-      } else if (useShotgun) {
+        addShake(state, useRicochetGun ? 4.2 : 3.0);
+      } else if (useRicochetGun) {
         if (BES.Audio.shotgunBlast) BES.Audio.shotgunBlast(); else BES.Audio.gunshot();
-        addShake(state, 3.6);
+        addShake(state, 2.8);
       } else {
         BES.Audio.gunshot();
       }
@@ -2345,9 +2356,9 @@ BES.Entities = (function () {
       addGunSmoke(state, bx, by, p.aimAngle);
       const focusBonus = p.isFocused ? 0.15 : 0;
       const focusSpdMult = p.isFocused ? 1.20 : 1.0;
-      const wCritAdd = useShotgun ? (wLv * 0.04) : 0;
+      const wCritAdd = useRicochetGun ? (wLv * 0.04) : 0;
       const critChance = p.critChance + bonusCrit + focusBonus + wCritAdd + (p.activeCritTimer > 0 ? 0.22 : 0);
-      const bSpd = (useShotgun ? (isSilver ? 720 : 610) : (isSilver ? 760 : 660)) * focusSpdMult;
+      const bSpd = (useRicochetGun ? (isSilver ? 740 : 640) : (isSilver ? 780 : 680)) * focusSpdMult;
 
       const isSwapShot = p.swapBonusTimer > 0;
       if (isSwapShot) {
@@ -2357,18 +2368,12 @@ BES.Entities = (function () {
       const isDashBurst = p.dashStrikeTimer > 0;
       if (isDashBurst) {
         p.dashStrikeTimer = 0;
-        addFloatText(state, p.x, p.y - 34, useShotgun ? "⚡ 산탄 집중 발사!" : "⚡ 속사 2점사!", "#67e8ff", false);
+        addFloatText(state, p.x, p.y - 34, useRicochetGun ? "⚡ 도탄 2연사!" : "⚡ 속사 2점사!", "#67e8ff", false);
       }
-      let burstOffsets;
-      if (useShotgun) {
-        const sp = p.isFocused ? 0.075 : 0.115;
-        burstOffsets = isDashBurst
-          ? [-sp * 2.4, -sp * 1.4, -sp * 0.5, sp * 0.5, sp * 1.4, sp * 2.4]
-          : [-sp * 2, -sp, 0, sp, sp * 2];
-      } else {
-        burstOffsets = isDashBurst ? [-0.045, 0.045] : [0];
-      }
-      const pelletDmg = useShotgun ? Math.max(1, Math.round(p.atk * 0.54 * (1 + wLv * 0.15))) : p.atk;
+      const burstOffsets = isDashBurst ? (useRicochetGun ? [-0.06, 0.06] : [-0.045, 0.045]) : [0];
+      const bulletDmg = useRicochetGun
+        ? Math.max(1, Math.round(p.atk * 1.10 * (1 + wLv * 0.15)))
+        : p.atk;
       for (let bi = 0; bi < burstOffsets.length; bi++) {
         const ang = p.aimAngle + burstOffsets[bi];
         state.projectiles.push({
@@ -2376,17 +2381,18 @@ BES.Entities = (function () {
           ownerPid: p.pid,
           kind: "bullet",
           silver: isSilver,
-          shotgun: useShotgun,
-          shotgunTrans: useShotgun && isWeaponTranscended(p),
+          ricochetGun: useRicochetGun,
+          ricochetLeft: useRicochetGun ? (isRicTrans ? 2 : 1) : 0,
+          ricochetCount: 0,
           focused: !!p.isFocused,
-          x: bx + Math.cos(ang) * (useShotgun ? 4 : bi * 6),
-          y: by + Math.sin(ang) * (useShotgun ? 4 : bi * 6),
+          x: bx + Math.cos(ang) * (bi * 6),
+          y: by + Math.sin(ang) * (bi * 6),
           vx: Math.cos(ang) * bSpd,
           vy: Math.sin(ang) * bSpd,
-          r: isSilver ? 5 : (useShotgun ? 4.2 : (p.isFocused ? 4.5 : 4)),
-          dmg: pelletDmg,
+          r: isSilver ? 5 : (useRicochetGun ? 4.8 : (p.isFocused ? 4.5 : 4)),
+          dmg: bulletDmg,
           crit: isSilver || isSwapShot || (Math.random() < critChance),
-          life: useShotgun ? 0.56 : 0.90
+          life: useRicochetGun ? 0.78 : 0.96
         });
       }
 
@@ -2559,7 +2565,7 @@ BES.Entities = (function () {
     BES.Systems.emit("onConsumableUse", { state: state, item: def });
   }
 
-  function throwTalisman(state) {
+  function throwTalisman(state, overrideAngle) {
     const p = state.player;
     if (state.scene !== "indoor" || state.purifyAnim > 0) return;
     if (p.talismans <= 0) {
@@ -2575,9 +2581,10 @@ BES.Entities = (function () {
     }
     BES.Audio.talismanThrow();
 
-    let angle = p.aimAngle;
+    const hasExplicitAngle = (typeof overrideAngle === "number");
+    let angle = hasExplicitAngle ? overrideAngle : p.aimAngle;
     const diffCfg = C.DIFFICULTIES[state.diffId] || C.DIFFICULTIES.normal;
-    if (diffCfg.talismanAutoTarget && BES.Input.getState().touchMode && state.settings && state.settings.smartAim && state.hostages.length > 0) {
+    if (!hasExplicitAngle && diffCfg.talismanAutoTarget && BES.Input.getState().touchMode && state.settings && state.settings.smartAim && state.hostages.length > 0) {
       let bestH = null, bestD = Infinity;
       for (let i = 0; i < state.hostages.length; i++) {
         const h = state.hostages[i];
@@ -2940,12 +2947,18 @@ BES.Entities = (function () {
         if (state.dmgIndicators[i].life <= 0) state.dmgIndicators.splice(i, 1);
       }
     }
-    // v2.7.7 후반 폭딜 프레임 방어용 시각 이펙트 상한선(Cap)
-    if (state.particles.length > 90) state.particles.splice(0, state.particles.length - 90);
-    if (state.rings.length > 18) state.rings.splice(0, state.rings.length - 18);
-    if (state.floatTexts.length > 24) state.floatTexts.splice(0, state.floatTexts.length - 24);
-    if (state.critSparks.length > 20) state.critSparks.splice(0, state.critSparks.length - 20);
-    if (state.afterimages.length > 18) state.afterimages.splice(0, state.afterimages.length - 18);
+    // v2.8.1 모바일/후반 폭딜 프레임 방어용 동적 시각 이펙트 상한선(Cap)
+    const isMobFx = !!(BES.Input && BES.Input.getState().touchMode);
+    const capPt = isMobFx ? 55 : 90;
+    const capRg = isMobFx ? 12 : 18;
+    const capFt = isMobFx ? 18 : 24;
+    const capCs = isMobFx ? 12 : 20;
+    const capAi = isMobFx ? 10 : 18;
+    if (state.particles.length > capPt) state.particles.splice(0, state.particles.length - capPt);
+    if (state.rings.length > capRg) state.rings.splice(0, state.rings.length - capRg);
+    if (state.floatTexts.length > capFt) state.floatTexts.splice(0, state.floatTexts.length - capFt);
+    if (state.critSparks.length > capCs) state.critSparks.splice(0, state.critSparks.length - capCs);
+    if (state.afterimages.length > capAi) state.afterimages.splice(0, state.afterimages.length - capAi);
   }
 
   // ---------------------------------------------------------
@@ -4223,19 +4236,22 @@ BES.Entities = (function () {
           const hx = clamp(pr.x, A.left + 4, A.right - 4);
           const hy = clamp(pr.y, A.top + 4, A.bottom - 4);
           hitBuildingPart(state, b.walls[hitSide], pr.dmg, hx, hy, false, pr.ownerPid);
-          if (pr.shotgunTrans && !pr.shotgunBounced) {
-            pr.shotgunBounced = true;
-            pr.x = clamp(pr.x, A.left + 8, A.right - 8);
-            pr.y = clamp(pr.y, A.top + 8, A.bottom - 8);
-            const rAng = Math.atan2(b.core.cy - pr.y, b.core.cx - pr.x) + (Math.random() - 0.5) * 0.12;
-            const sp = Math.hypot(pr.vx, pr.vy) || 640;
+          if (pr.ricochetLeft > 0) {
+            pr.ricochetLeft -= 1;
+            pr.ricochetCount = (pr.ricochetCount || 0) + 1;
+            pr.x = clamp(pr.x, A.left + 10, A.right - 10);
+            pr.y = clamp(pr.y, A.top + 10, A.bottom - 10);
+            const rAng = Math.atan2(b.core.cy - pr.y, b.core.cx - pr.x);
+            const sp = Math.max(700, Math.hypot(pr.vx, pr.vy) * 1.12);
             pr.vx = Math.cos(rAng) * sp;
             pr.vy = Math.sin(rAng) * sp;
-            pr.dmg = Math.round(pr.dmg * 1.20);
-            pr.color = "#ffe26a";
-            pr.life = Math.max(pr.life, 0.55);
+            pr.dmg = Math.round(pr.dmg * (pr.ricochetCount >= 2 ? 1.25 : 1.35));
+            pr.color = pr.ricochetCount >= 2 ? "#7cf2c8" : "#ffe26a";
+            pr.r = 5.4;
+            pr.life = Math.max(pr.life, 0.72);
             if (BES.Audio.silverRicochet) BES.Audio.silverRicochet();
-            addBurst(state, pr.x, pr.y, "#ffe26a", 6);
+            addBurst(state, pr.x, pr.y, pr.color, 9);
+            addFloatText(state, pr.x, pr.y - 16, pr.ricochetCount >= 2 ? "★ 2단 초월 도탄!" : "★ 벽 도탄 +35%!", pr.color, false);
             continue;
           }
           if (pr.silver && !pr.bounced && BES.Systems.hasPassive(state.passives, "ricochet_silver")) {
@@ -4298,7 +4314,23 @@ BES.Entities = (function () {
           for (let k = 0; k < b.pillars.length; k++) {
             if (circleHitsRect(pr.x, pr.y, pr.r, getPillarHitbox(b.pillars[k]))) {
               hitBuildingPart(state, b.pillars[k], pr.dmg, pr.x, pr.y, false, pr.ownerPid);
-              if (pr.kind === "bullet" && pr.silver && !pr.bounced && BES.Systems.hasPassive(state.passives, "ricochet_silver")) {
+              if (pr.kind === "bullet" && pr.ricochetLeft > 0) {
+                pr.ricochetLeft -= 1;
+                pr.ricochetCount = (pr.ricochetCount || 0) + 1;
+                const rAng = Math.atan2(b.core.cy - pr.y, b.core.cx - pr.x);
+                const sp = Math.max(700, Math.hypot(pr.vx, pr.vy) * 1.12);
+                pr.vx = Math.cos(rAng) * sp;
+                pr.vy = Math.sin(rAng) * sp;
+                pr.x += Math.cos(rAng) * 18;
+                pr.y += Math.sin(rAng) * 18;
+                pr.dmg = Math.round(pr.dmg * (pr.ricochetCount >= 2 ? 1.25 : 1.35));
+                pr.color = pr.ricochetCount >= 2 ? "#7cf2c8" : "#ffe26a";
+                pr.r = 5.4;
+                pr.life = Math.max(pr.life, 0.72);
+                if (BES.Audio.silverRicochet) BES.Audio.silverRicochet();
+                addBurst(state, pr.x, pr.y, pr.color, 9);
+                addFloatText(state, pr.x, pr.y - 16, pr.ricochetCount >= 2 ? "★ 2단 초월 도탄!" : "★ 기둥 도탄 +35%!", pr.color, false);
+              } else if (pr.kind === "bullet" && pr.silver && !pr.bounced && BES.Systems.hasPassive(state.passives, "ricochet_silver")) {
                 pr.bounced = true;
                 const rAng = Math.atan2(b.core.cy - pr.y, b.core.cx - pr.x);
                 pr.vx = Math.cos(rAng) * 780;

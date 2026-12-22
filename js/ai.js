@@ -101,7 +101,7 @@ BES.AI = (function () {
     }
 
     if (!force && grid.timer > 0 && goalIdx === grid.lastGoalIdx) return;
-    grid.timer = 0.06;
+    grid.timer = 0.14;
     grid.lastGoalIdx = goalIdx;
 
     const cols = grid.cols;

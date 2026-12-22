@@ -7,10 +7,11 @@ window.BES = window.BES || {};
 BES.Render = (function () {
   const C = BES.CONFIG;
 
-  // 암흑의 장막 동적 어둠 마스크 전용 오프스크린 캔버스 (1280x720)
+  // v2.8.1 암흑의 장막 동적 어둠 마스크 1/4 저해상도 버퍼 (320x180 -> 16배 픽셀 부하 절감!)
+  const DARK_SCALE = 0.25;
   const darkCanvas = document.createElement("canvas");
-  darkCanvas.width = C.WIDTH;
-  darkCanvas.height = C.HEIGHT;
+  darkCanvas.width = Math.round(C.WIDTH * DARK_SCALE);
+  darkCanvas.height = Math.round(C.HEIGHT * DARK_SCALE);
   const darkCtx = darkCanvas.getContext("2d");
 
   // v2.0 타격감 색수차 후처리 전용 재사용 버퍼 (1280x720)
@@ -1636,7 +1637,7 @@ BES.Render = (function () {
     }
     g.restore();
 
-    // 분리 회전 무기 (도 / 퇴마 장창 / 권총 / 퇴마 산탄총)
+    // 분리 회전 무기 (도 / 퇴마 장창 / 권총 / 곡사 도탄총)
     const useSpecW = BES.Entities.isUsingSpecialWeapon(p);
     g.save();
     g.translate(p.x, p.y + 2);
@@ -2184,25 +2185,29 @@ BES.Render = (function () {
     const b = state.building;
     if (!b || !b.concept || b.concept.darknessAlpha <= 0.05) return;
     const con = b.concept;
+    const dw = darkCanvas.width;
+    const dh = darkCanvas.height;
+    const ds = DARK_SCALE;
 
-    darkCtx.clearRect(0, 0, C.WIDTH, C.HEIGHT);
+    darkCtx.clearRect(0, 0, dw, dh);
     darkCtx.globalCompositeOperation = "source-over";
     darkCtx.fillStyle = "rgba(5, 8, 16, " + con.darknessAlpha + ")";
-    darkCtx.fillRect(0, 0, C.WIDTH, C.HEIGHT);
+    darkCtx.fillRect(0, 0, dw, dh);
 
     darkCtx.globalCompositeOperation = "destination-out";
 
     function punchLight(wx, wy, rad) {
-      const sx = wx - cam.x;
-      const sy = wy - cam.y;
-      if (sx + rad < 0 || sx - rad > C.WIDTH || sy + rad < 0 || sy - rad > C.HEIGHT) return;
-      const lg = darkCtx.createRadialGradient(sx, sy, rad * 0.18, sx, sy, rad);
+      const sx = (wx - cam.x) * ds;
+      const sy = (wy - cam.y) * ds;
+      const sr = rad * ds;
+      if (sx + sr < 0 || sx - sr > dw || sy + sr < 0 || sy - sr > dh) return;
+      const lg = darkCtx.createRadialGradient(sx, sy, sr * 0.18, sx, sy, sr);
       lg.addColorStop(0, "rgba(0,0,0,1)");
       lg.addColorStop(0.7, "rgba(0,0,0,0.65)");
       lg.addColorStop(1, "rgba(0,0,0,0)");
       darkCtx.fillStyle = lg;
       darkCtx.beginPath();
-      darkCtx.arc(sx, sy, rad, 0, Math.PI * 2);
+      darkCtx.arc(sx, sy, sr, 0, Math.PI * 2);
       darkCtx.fill();
     }
 
@@ -2216,7 +2221,10 @@ BES.Render = (function () {
     }
 
     darkCtx.globalCompositeOperation = "source-over";
-    ctx.drawImage(darkCanvas, 0, 0);
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(darkCanvas, 0, 0, C.WIDTH, C.HEIGHT);
+    ctx.imageSmoothingEnabled = prevSmooth;
   }
 
   // 근접 인질 돌진 예고선 (바닥 붉은 점선 궤적 + 목표 표시 → 정교한 닷지 지원!)
@@ -2245,10 +2253,69 @@ BES.Render = (function () {
   // 성불부적 보유 시 타겟팅 가이드 사각형(모서리 괄호 + 회전 마름모) 표시 — PC/모바일 공용
   function drawTalismanHighlight(g, state, time) {
     const p = state.player;
-    if (!p || p.talismans <= 0 || state.mode !== "playing" || state.hostages.length === 0) return;
+    if (!p || p.talismans <= 0 || state.mode !== "playing") return;
     const inp = BES.Input.getState();
     let best = null;
-    if (inp && inp.usingMouse && !inp.touchMode) {
+
+    // v2.8.1 모바일 부적 드래그 조준선 (브롤스타즈 방식)
+    if (inp && inp.talismanAiming) {
+      const ang = inp.talismanAimAngle;
+      const pwr = inp.talismanAimPower || 0;
+      const isDrag = pwr >= 0.25;
+      g.save();
+      if (isDrag) {
+        const len = 320;
+        const ex = p.x + Math.cos(ang) * len;
+        const ey = p.y + Math.sin(ang) * len;
+        // 넓은 반투명 궤적 리본
+        g.strokeStyle = "rgba(255, 226, 106, 0.22)";
+        g.lineWidth = 16;
+        g.lineCap = "round";
+        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(ex, ey); g.stroke();
+        // 중앙 점선 조준선
+        g.strokeStyle = "#ffe26a";
+        g.lineWidth = 3;
+        g.setLineDash([10, 7]);
+        g.lineDashOffset = -time * 48;
+        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(ex, ey); g.stroke();
+        g.setLineDash([]);
+        // 끝 화살촉
+        g.save();
+        g.translate(ex, ey);
+        g.rotate(ang);
+        g.fillStyle = "#ffe26a";
+        g.beginPath(); g.moveTo(10, 0); g.lineTo(-8, -7); g.lineTo(-4, 0); g.lineTo(-8, 7); g.closePath(); g.fill();
+        g.restore();
+
+        // 조준선 위 가장 가까운 인질 하이라이트
+        let bestLineD = Infinity;
+        const ux = Math.cos(ang), uy = Math.sin(ang);
+        for (let i = 0; i < state.hostages.length; i++) {
+          const h = state.hostages[i];
+          const vx = h.x - p.x, vy = h.y - p.y;
+          const proj = vx * ux + vy * uy;
+          if (proj < 14 || proj > len + 24) continue;
+          const perp = Math.abs(vx * (-uy) + vy * ux);
+          if (perp <= h.r + 22 && proj < bestLineD) {
+            bestLineD = proj;
+            best = h;
+          }
+        }
+      } else {
+        g.strokeStyle = "rgba(255, 226, 106, 0.55)";
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(p.x, p.y, 40 + Math.sin(time * 10) * 3, 0, Math.PI * 2); g.stroke();
+        g.font = "800 11px 'Malgun Gothic', sans-serif";
+        g.textAlign = "center";
+        g.strokeStyle = "#0a0810"; g.lineWidth = 3;
+        g.strokeText("당겨서 조준 · 떼면 투척", p.x, p.y - 46);
+        g.fillStyle = "#ffe26a";
+        g.fillText("당겨서 조준 · 떼면 투척", p.x, p.y - 46);
+      }
+      g.restore();
+    } else if (state.hostages.length === 0) {
+      return;
+    } else if (inp && inp.usingMouse && !inp.touchMode) {
       const wp = BES.Camera.screenToWorld(inp.mouseScreenX, inp.mouseScreenY);
       let bestD = 110;
       for (let i = 0; i < state.hostages.length; i++) {
@@ -2674,6 +2741,7 @@ BES.Render = (function () {
   // v2.0 타격감 색수차 후처리 (치명타·개안 약점·검기 반사·강화 봉인 해제 시 짧은 RGB 분리 충격)
   function drawChromaticPostFX(ctx, state) {
     if (!state.chromaTimer || state.chromaTimer <= 0) return;
+    if (BES.Input && BES.Input.getState().touchMode) return;
     const ratio = Math.min(1, state.chromaTimer / 0.12);
     const off = Math.max(1.5, (state.chromaStrength || 3.5) * ratio);
     fxCtx.clearRect(0, 0, C.WIDTH, C.HEIGHT);
@@ -3057,10 +3125,12 @@ BES.Render = (function () {
     drawBloomAndLighting(ctx, state, time, cam);
     drawThemeAtmosphere(ctx, b, time);
 
-    // v2.0-beta 환경 분위기 레이어: 남쪽 정문 달빛 먼지 + 페이즈 3 천장 붕괴 불똥
+    // v2.8.1 환경 분위기 레이어 (모바일·고부하 시 입자 자동 경량화)
+    const lowFx = !!(BES.Input && BES.Input.getState().touchMode) || (state.hostages && state.hostages.length >= 9);
     if (b.southDoor) {
       const sd = b.southDoor;
-      for (let mi = 0; mi < 10; mi++) {
+      const mCnt = lowFx ? 5 : 10;
+      for (let mi = 0; mi < mCnt; mi++) {
         const mx = sd.x + ((mi * 29 + Math.sin(time * 1.2 + mi) * 18) % sd.w);
         const my = b.arena.bottom - 10 - ((time * 16 + mi * 19) % 135);
         ctx.fillStyle = "#cce8ff";
@@ -3069,7 +3139,8 @@ BES.Render = (function () {
       }
     }
     if ((b.corePhase || 1) >= 3) {
-      for (let ei = 0; ei < 18; ei++) {
+      const eCnt = lowFx ? 8 : 18;
+      for (let ei = 0; ei < eCnt; ei++) {
         const ex = b.arena.left + ((ei * 137 + time * 26) % (b.arena.right - b.arena.left));
         const ey = b.arena.top + ((time * 78 + ei * 67) % (b.arena.bottom - b.arena.top));
         ctx.fillStyle = ei % 2 === 0 ? "#ff6b3d" : "#ffe26a";
@@ -3079,7 +3150,8 @@ BES.Render = (function () {
     }
     // 컨셉별 부유 입자 (독기의 사당: 녹빛 포자 / 광란의 제단: 붉은 불씨 / 암흑: 푸른 도깨비불)
     const pCol = b.conceptId === "miasma" ? "#8bf26b" : (b.conceptId === "frenzy" ? "#ff6b4a" : "#78c8ff");
-    for (let i = 0; i < wisps.length; i++) {
+    const wStep = lowFx ? 2 : 1;
+    for (let i = 0; i < wisps.length; i += wStep) {
       const w = wisps[i];
       const wx = (w.x + time * w.spd * 0.4 + Math.sin(time + w.phase) * 20) % b.worldW;
       const wy = (w.y - time * w.spd * 0.45 + b.worldH * 4) % b.worldH;

@@ -3531,3 +3531,216 @@ html, body {
   letter-spacing: 0.3px;
   box-shadow: 0 0 10px rgba(255, 226, 106, 0.35);
 }
+
+
+/* =========================================================
+   v2.8.1 모바일 가상패드 인체공학 재배치 & 부적 드래그 조준 · 가이드 도트 모델 UI
+   ========================================================= */
+.vjoy-zone {
+  left: 10px;
+  bottom: 10px;
+  width: 236px;
+  height: 236px;
+}
+.vjoy-base {
+  width: 172px;
+  height: 172px;
+}
+.vjoy-knob {
+  width: 68px;
+  height: 68px;
+  margin-left: -34px;
+  margin-top: -34px;
+}
+
+.vpad-actions {
+  right: 12px;
+  bottom: 10px;
+  width: 318px;
+  height: 292px;
+}
+.vbtn-atk {
+  right: 10px;
+  bottom: 10px;
+  width: 108px;
+  height: 108px;
+  font-size: 20px;
+}
+.vbtn-tal {
+  right: 132px;
+  bottom: 18px;
+  width: 88px;
+  height: 88px;
+  font-size: 14px;
+  border-width: 3px;
+  border-color: #ffe26a;
+  background: radial-gradient(circle, rgba(32, 92, 66, 0.86), rgba(16, 46, 36, 0.88));
+  overflow: visible;
+}
+.vbtn-tal .vbtn-tal-inner {
+  display: inline-block;
+  pointer-events: none;
+  transform: translate(var(--tal-dx, 0px), var(--tal-dy, 0px));
+  transition: transform 0.04s linear;
+}
+.vbtn-tal.aiming {
+  transform: none !important;
+  border-color: #fff3a6;
+  box-shadow: 0 0 22px rgba(255, 226, 106, 0.85), inset 0 0 14px rgba(255, 226, 106, 0.35);
+  background: radial-gradient(circle, rgba(64, 118, 72, 0.90), rgba(20, 44, 34, 0.92));
+}
+.vbtn-dash {
+  right: 124px;
+  bottom: 122px;
+  width: 74px;
+  height: 74px;
+  font-size: 13.5px;
+}
+.vbtn-q {
+  right: 22px;
+  bottom: 134px;
+  width: 74px;
+  height: 74px;
+  font-size: 13.5px;
+}
+.vbtn-tac {
+  right: 234px;
+  bottom: 26px;
+  width: 66px;
+  height: 66px;
+  font-size: 12px;
+}
+.vbtn-item {
+  right: 228px;
+  bottom: 106px;
+  width: 64px;
+  height: 64px;
+  font-size: 11.5px;
+}
+.vbtn-reload {
+  right: 122px;
+  bottom: 210px;
+  width: 62px;
+  height: 62px;
+  font-size: 12px;
+}
+.vbtn-swap {
+  right: 204px;
+  bottom: 186px;
+  width: 62px;
+  height: 62px;
+  font-size: 12px;
+}
+
+#stage.touch-active #hud-bottom {
+  left: 252px;
+  right: 336px;
+}
+
+/* 가이드 메뉴 NPC/직업 도트 모델링 프리뷰 */
+.guide-roster-title {
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffe26a;
+  margin-bottom: 7px;
+}
+.guide-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.guide-unit-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: rgba(24, 22, 36, 0.92);
+  border: 1px solid rgba(240, 194, 89, 0.28);
+}
+.guide-unit-card strong {
+  display: block;
+  font-size: 12px;
+  color: #fff3d1;
+}
+.guide-unit-card small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+.guide-unit-card.mimic-card {
+  border-color: rgba(255, 77, 109, 0.72);
+  background: rgba(54, 16, 36, 0.78);
+}
+.guide-unit-card.giant-card {
+  border-color: rgba(201, 107, 255, 0.72);
+  background: rgba(42, 18, 56, 0.78);
+}
+.guide-unit-card.ally-card {
+  border-color: rgba(124, 242, 200, 0.65);
+  background: rgba(16, 44, 38, 0.72);
+}
+.guide-sprite {
+  display: inline-block;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  background-repeat: no-repeat;
+  background-size: 400% 100%;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background-color: rgba(10, 10, 18, 0.85);
+  border: 1px solid rgba(240, 194, 89, 0.40);
+  border-radius: 4px;
+}
+.guide-unit-card.mimic-card .guide-sprite {
+  box-shadow: 0 0 8px rgba(190, 48, 255, 0.75);
+  border-color: #ff4d6d;
+}
+.guide-unit-card.giant-card .guide-sprite {
+  box-shadow: 0 0 9px rgba(201, 107, 255, 0.85);
+  border-color: #e2a6ff;
+}
+.guide-unit-card.ally-card .guide-sprite {
+  box-shadow: 0 0 8px rgba(124, 242, 200, 0.85);
+  border-color: #7cf2c8;
+}
+.guide-class-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.guide-class-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: rgba(24, 22, 36, 0.92);
+  border: 1px solid rgba(240, 194, 89, 0.35);
+}
+.guide-class-row strong {
+  display: block;
+  font-size: 12.5px;
+  color: #ffe26a;
+  margin-bottom: 2px;
+}
+.guide-class-row small {
+  display: block;
+  font-size: 11px;
+  color: #e2d8c5;
+  line-height: 1.4;
+}
+.guide-equip-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  background: rgba(10, 10, 18, 0.85);
+  border: 1px solid rgba(124, 242, 200, 0.45);
+  border-radius: 4px;
+}

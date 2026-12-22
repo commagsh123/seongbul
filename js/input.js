@@ -17,6 +17,10 @@ BES.Input = (function () {
     attackHeld: false,
     dashPressed: false,
     talismanPressed: false,
+    talismanAiming: false,
+    talismanAimAngle: -Math.PI / 2,
+    talismanAimPower: 0,
+    talismanAngleOverride: null,
     skillQPressed: false,
     tacticalFPressed: false,
     consumablePressed: false,
@@ -29,6 +33,8 @@ BES.Input = (function () {
   let joyPointerId = null;
   let joyX = 0;
   let joyY = 0;
+  let atkPointerId = null;
+  let talPointerId = null;
   let touchAtkHeld = false;
   let mouseAtkHeld = false;
   let gpAtkHeld = false;
@@ -68,8 +74,13 @@ BES.Input = (function () {
       tEl.classList.add("hidden");
       if (bEl) bEl.classList.remove("active-toggle");
       joyPointerId = null;
+      atkPointerId = null;
+      talPointerId = null;
       joyX = 0; joyY = 0;
       touchAtkHeld = false;
+      state.talismanAiming = false;
+      state.talismanAimPower = 0;
+      state.talismanAngleOverride = null;
     }
   }
 
@@ -181,7 +192,7 @@ BES.Input = (function () {
       mouseAtkHeld = false;
       touchAtkHeld = false;
       gpAtkHeld = false;
-      joyX = 0; joyY = 0; joyPointerId = null;
+      joyX = 0; joyY = 0; joyPointerId = null; atkPointerId = null; talPointerId = null; state.talismanAiming = false; state.talismanAimPower = 0;
     });
 
     canvasEl.addEventListener("mousemove", function (e) {
@@ -208,18 +219,18 @@ BES.Input = (function () {
       e.preventDefault();
     });
 
-    // 모바일 가상 조이스틱
+    // v2.8.1 모바일 가상 조이스틱 (확대된 터치 영역 & 자연스러운 엄지 반응)
     const vjoyZone = document.getElementById("vjoy-zone");
     const vjoyBase = document.getElementById("vjoy-base");
     const vjoyKnob = document.getElementById("vjoy-knob");
-    const maxRadius = 52;
+    const maxRadius = 60;
 
     function updateJoy(clientX, clientY) {
       const rect = vjoyBase.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const dx = (clientX - cx) / (rect.width / 150);
-      const dy = (clientY - cy) / (rect.height / 150);
+      const dx = (clientX - cx) / (rect.width / 172);
+      const dy = (clientY - cy) / (rect.height / 172);
       const dist = Math.hypot(dx, dy);
       const clamped = Math.min(maxRadius, dist);
       const ang = Math.atan2(dy, dx);
@@ -227,13 +238,13 @@ BES.Input = (function () {
       const ky = Math.sin(ang) * clamped;
       vjoyKnob.style.transform = "translate(" + kx + "px, " + ky + "px)";
       if (clamped > 6) {
-        const effMag = Math.min(1, clamped / (maxRadius * 0.55));
+        const effMag = Math.min(1, clamped / (maxRadius * 0.52));
         joyX = Math.cos(ang) * effMag;
         joyY = Math.sin(ang) * effMag;
       } else {
         joyX = 0; joyY = 0;
       }
-      if (clamped > 10) {
+      if (clamped > 9) {
         state.usingMouse = false;
         state.aimAngle = ang;
         state.hasAimAngle = true;
@@ -268,12 +279,92 @@ BES.Input = (function () {
     const vbtns = document.querySelectorAll("#vpad-actions .vbtn");
     vbtns.forEach(function (btn) {
       const act = btn.getAttribute("data-action");
+      if (act === "talisman") {
+        // v2.8.1 브롤스타즈식 부적 드래그 조준 (당겨서 조준 후 떼면 투척 · 짧게 톡 탭하면 즉시 투척!)
+        let talCenterX = 0, talCenterY = 0, talScale = 1;
+        function resetTalDrag() {
+          talPointerId = null;
+          state.talismanAiming = false;
+          state.talismanAimPower = 0;
+          btn.classList.remove("pressed", "aiming");
+          btn.style.removeProperty("--tal-dx");
+          btn.style.removeProperty("--tal-dy");
+        }
+        btn.addEventListener("pointerdown", function (e) {
+          e.preventDefault();
+          if (talPointerId !== null) return;
+          talPointerId = e.pointerId;
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+          const rect = btn.getBoundingClientRect();
+          talCenterX = rect.left + rect.width / 2;
+          talCenterY = rect.top + rect.height / 2;
+          talScale = rect.width / 88;
+          state.talismanAiming = true;
+          state.talismanAimAngle = state.aimAngle;
+          state.talismanAimPower = 0;
+          state.usingMouse = false;
+          btn.classList.add("pressed", "aiming");
+        });
+        btn.addEventListener("pointermove", function (e) {
+          if (e.pointerId !== talPointerId) return;
+          e.preventDefault();
+          const dx = (e.clientX - talCenterX) / Math.max(0.25, talScale);
+          const dy = (e.clientY - talCenterY) / Math.max(0.25, talScale);
+          const d = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const clampD = Math.min(34, d);
+          btn.style.setProperty("--tal-dx", (Math.cos(ang) * clampD).toFixed(1) + "px");
+          btn.style.setProperty("--tal-dy", (Math.sin(ang) * clampD).toFixed(1) + "px");
+          state.talismanAimPower = Math.min(1, d / 40);
+          if (d >= 10) {
+            state.talismanAimAngle = ang;
+            state.usingMouse = false;
+          }
+        });
+        btn.addEventListener("pointerup", function (e) {
+          if (e.pointerId !== talPointerId) return;
+          e.preventDefault();
+          if (state.talismanAimPower >= 0.25) {
+            state.talismanAngleOverride = state.talismanAimAngle;
+            state.aimAngle = state.talismanAimAngle;
+            state.hasAimAngle = true;
+          } else {
+            state.talismanAngleOverride = null;
+          }
+          state.talismanPressed = true;
+          resetTalDrag();
+        });
+        btn.addEventListener("pointercancel", function (e) {
+          if (e.pointerId === talPointerId) resetTalDrag();
+        });
+        return;
+      }
+
+      if (act === "attack") {
+        // 공격 버튼 포인터 캡처: 엄지가 약간 미끄러져도 연사가 끊기지 않음
+        btn.addEventListener("pointerdown", function (e) {
+          e.preventDefault();
+          if (atkPointerId !== null) return;
+          atkPointerId = e.pointerId;
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+          btn.classList.add("pressed");
+          touchAtkHeld = true;
+        });
+        const releaseAtk = function (e) {
+          if (atkPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== atkPointerId) return;
+          atkPointerId = null;
+          btn.classList.remove("pressed");
+          touchAtkHeld = false;
+        };
+        btn.addEventListener("pointerup", releaseAtk);
+        btn.addEventListener("pointercancel", releaseAtk);
+        return;
+      }
+
       btn.addEventListener("pointerdown", function (e) {
         e.preventDefault();
         btn.classList.add("pressed");
-        if (act === "attack") touchAtkHeld = true;
-        else if (act === "talisman") state.talismanPressed = true;
-        else if (act === "dash") state.dashPressed = true;
+        if (act === "dash") state.dashPressed = true;
         else if (act === "skillQ") state.skillQPressed = true;
         else if (act === "tacticalF") state.tacticalFPressed = true;
         else if (act === "consumable") state.consumablePressed = true;
@@ -282,7 +373,6 @@ BES.Input = (function () {
       });
       const release = function () {
         btn.classList.remove("pressed");
-        if (act === "attack") touchAtkHeld = false;
       };
       btn.addEventListener("pointerup", release);
       btn.addEventListener("pointercancel", release);

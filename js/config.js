@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.8.0",
+  VERSION: "v2.8.1",
   HOF_API_URL: "https://script.google.com/macros/s/AKfycbwJPdiIrBcrIhonvC-tWl7lHRoRn_NgMvXBKR7CjnHwL2SZVmUdyXi5OAsVNI85TPGj/exec",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {
@@ -906,7 +906,7 @@ BES.CONFIG = {
       traitDesc: "핵심 5회 타격마다 다음 1타 확정 치명타+범위 확장",
       base: {
         maxHp: 145, atk: 21, def: 6, spd: 184, aspd: 2.35,
-        range: 68, arc: 1.30, magSize: 0, reloadTime: 0
+        range: 76, arc: 1.50, magSize: 0, reloadTime: 0
       },
       levelUp: {
         maxHp: 14, atk: 6, def: 3, spd: 4, aspd: 0.09, magSize: 0, reloadReduce: 0
@@ -942,7 +942,7 @@ BES.CONFIG = {
       traitDesc: "핵 공격 불가 · 인질 타격 시 오폭 없이 체력 0에서 즉시 성불 (4타마다 강타)",
       base: {
         maxHp: 215, atk: 13, def: 11, spd: 158, aspd: 1.55,
-        range: 48, arc: 1.20, magSize: 0, reloadTime: 0
+        range: 52, arc: 1.10, magSize: 0, reloadTime: 0
       },
       levelUp: {
         maxHp: 26, atk: 2, def: 5, spd: 2, aspd: 0.04, magSize: 0, reloadReduce: 0
@@ -1052,12 +1052,12 @@ BES.CONFIG = {
       weapon: {
         id: "spear",
         kind: "weapon",
-        name: "퇴마 장창",
+        name: "퇴마 조선창",
         icon: "🗡",
         imgKey: "equip_spear",
         color: "#7cf2c8",
-        shortDesc: "장거리 직선 찌르기 · +5초월: 창끝 충격파 폭발",
-        desc: "도(휘두르기) 대신 사거리 118px 직선 찌르기로 인질 사이를 꿰뚫어 악령핵을 정밀 타격합니다. 강화당 공+15%·치명+4%."
+        shortDesc: "빠른 직선 찌르기(속도1.2·사거리1.5) · +5초월: 창끝 충격파",
+        desc: "조선도보다 20% 빠른 공속과 126px 긴 사거리로 좁은 직선을 찔러 인질 오폭 없이 악령핵을 정밀 타격합니다. 강화당 공+15%·치명+4%."
       },
       shield: {
         id: "rattan_shield",
@@ -1078,12 +1078,12 @@ BES.CONFIG = {
       weapon: {
         id: "shotgun",
         kind: "weapon",
-        name: "퇴마 산탄총",
+        name: "곡사 도탄총",
         icon: "🔫",
         imgKey: "equip_shotgun",
         color: "#ffae42",
-        shortDesc: "5발 부채꼴 폭딜 · +5초월: 내벽 1회 반사 도탄(+20%)",
-        desc: "연사와 장전은 느리지만 5발 산탄을 부채꼴로 동시 발사해 근접 폭딜을 넣습니다. 은탄 적용 시 5발 모두 인질 관통! 강화당 공+15%·치명+4%."
+        shortDesc: "벽·기둥 1회 도탄 유도(+35%) · +5초월: 2회 연속 도탄",
+        desc: "내벽이나 기둥에 탄환을 튕기면 악령핵 방향으로 꺾여 날아가며 피해 +35%! 인질·거울 방패를 우회해 뒤통수를 치는 화승총입니다. +5강 초월 시 2회 연속 도탄! 강화당 공+15%·치명+4%."
       },
       shield: {
         id: "iron_shield",
@@ -1108,7 +1108,7 @@ BES.CONFIG = {
         icon: "🔔",
         imgKey: "equip_moktak",
         color: "#f5b841",
-        shortDesc: "근접 범위 성불+경직 · +5초월: 범위+30%·파티 이속+15%",
+        shortDesc: "광역 성불(폭1.7)+경직 · +5초월: 범위+30%·파티 이속+15%",
         desc: "염주(단일) 대신 손에 든 목탁을 울려 반경 92px 범위 내 모든 인질에게 동시 피해와 짧은 경직을 줍니다. 강화당 공+15%·치명+4%."
       },
       shield: {

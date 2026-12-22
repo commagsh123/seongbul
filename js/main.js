@@ -1786,7 +1786,7 @@ window.BES = window.BES || {};
     const effRel = BES.Entities.getEffectiveReloadTime(p) || p.reloadTime || 1.2;
     if (dcLabel && dcFill && dcVal) {
       if (p.classId === "gunner") {
-        dcLabel.textContent = p.silverBullets > 0 ? "은탄" : (BES.Entities.isUsingSpecialWeapon(p) ? "산탄" : "탄환");
+        dcLabel.textContent = p.silverBullets > 0 ? "은탄" : (BES.Entities.isUsingSpecialWeapon(p) ? "도탄" : "탄환");
         const pct = p.reloading
           ? Math.min(100, (p.reloadElapsed / Math.max(0.1, effRel)) * 100)
           : Math.min(100, (p.ammo / Math.max(1, effMag)) * 100);
@@ -1919,7 +1919,15 @@ window.BES = window.BES || {};
     }
 
     const vTal = document.getElementById("vbtn-tal");
-    if (vTal) vTal.innerHTML = "부적<br><small>" + p.talismans + "장</small>";
+    if (vTal) {
+      const talHtml = "부적<br><small>" + p.talismans + "장</small>";
+      const talIn = vTal.querySelector(".vbtn-tal-inner");
+      if (talIn) {
+        if (talIn.innerHTML !== talHtml) talIn.innerHTML = talHtml;
+      } else {
+        vTal.innerHTML = '<span class="vbtn-tal-inner">' + talHtml + '</span>';
+      }
+    }
     const vDash = document.getElementById("vbtn-dash");
     if (vDash) {
       vDash.innerHTML = "회피<br><small>" + (p.dashCd > 0 ? (p.dashCd.toFixed(1) + "초") : "준비") + "</small>";
@@ -3564,8 +3572,8 @@ window.BES = window.BES || {};
       BES.Net.sendJoinInfo(nick, lobbyClass, lobbyReady);
     });
     const LOBBY_CLS_DESC = {
-      warrior: "⚔ <strong>무사:</strong> 근접 딜러 · [F] 칼등 쳐내기 · [Q] 대성불진 · 추가무기: 퇴마 장창",
-      gunner:  "🔫 <strong>포수:</strong> 원거리 딜러 · [F] 짚인형 유인 · [Q] 영혼 도발 · 추가무기: 퇴마 산탄총",
+      warrior: "⚔ <strong>무사:</strong> 근접 딜러 · [F] 칼등 쳐내기 · [Q] 대성불진 · 추가무기: 퇴마 조선창",
+      gunner:  "🔫 <strong>포수:</strong> 원거리 딜러 · [F] 짚인형 유인 · [Q] 영혼 도발 · 추가무기: 곡사 도탄총",
       monk:    "📿 <strong>파계승 (멀티전용):</strong> 탱커·힐러 · <strong>핵 공격 불가 · 인질 타격 성불</strong> · [F] 사자후(인질 분산) · [Q] 영석 비례 파티 전체 회복 · 무기: 염주 / 퇴마 목탁"
     };
     const nickInp = document.getElementById("lobby-nick");
