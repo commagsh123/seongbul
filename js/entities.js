@@ -2162,8 +2162,8 @@ BES.Entities = (function () {
     const p = state.player;
     if (p.attackCd > 0 || state.scene !== "indoor" || state.purifyAnim > 0) return;
     const b = state.building;
-    // v2.8.4 모바일 모드 스마트 오토 에임 (수동 드래그 중이 아닐 때 · 사선 인질 회피 · 거울의 방 비스포일러)
-    const inpNow = BES.Input ? BES.Input.getState() : null;
+    // v2.8.10 모바일 모드 스마트 오토 에임 (원격 참가자 입력 격리 · 수동 드래그 중이 아닐 때 · 사선 인질 회피 · 거울의 방 비스포일러)
+    const inpNow = state._remoteInp || (BES.Input ? BES.Input.getState() : null);
     const manualDragAtk = !!(inpNow && inpNow.attackAiming && (inpNow.attackAimPower || 0) >= 0.25);
     if (state.isMobileMode && !manualDragAtk) {
       const autoTgt = computeMobileAutoAim(state, p);
@@ -4871,8 +4871,10 @@ BES.Entities = (function () {
     const A = b.arena;
     const savedPlayer = state.player;
     const savedMobileMode = state.isMobileMode;
+    const savedRemoteInp = state._remoteInp;
     state.player = pl;
     state.isMobileMode = !!(inp && inp.isMobileMode);
+    state._remoteInp = inp;
     try {
       if (pl.attackCd > 0) pl.attackCd -= dt;
       if (pl.tacticalCd > 0) pl.tacticalCd -= dt;
@@ -5003,8 +5005,8 @@ BES.Entities = (function () {
           }
         }
       }
-      // 드랍 회수
-      const pullR = pl.pickupRadius || 64;
+      // 드랍 회수 (모바일 모드 1.25배 자석 반경 반영)
+      const pullR = Math.round((pl.pickupRadius || 64) * (state.isMobileMode ? 1.25 : 1.0));
       for (let i = state.drops.length - 1; i >= 0; i--) {
         const dr = state.drops[i];
         const d = dist(dr.x, dr.y, pl.x, pl.y);
@@ -5020,6 +5022,7 @@ BES.Entities = (function () {
     } finally {
       state.player = savedPlayer;
       state.isMobileMode = savedMobileMode;
+      state._remoteInp = savedRemoteInp;
     }
   }
 

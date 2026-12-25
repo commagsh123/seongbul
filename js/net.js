@@ -85,6 +85,7 @@ BES.Net = (function () {
     return {
       moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, hasAimAngle: false,
       attackHeld: false,
+      isMobileMode: false, attackAiming: false, attackAimPower: 0,
       dashPressed: false, talismanPressed: false, skillQPressed: false,
       tacticalFPressed: false, consumablePressed: false,
       reloadPressed: false, swapWeaponPressed: false
@@ -99,6 +100,9 @@ BES.Net = (function () {
     cur.aimAngle = typeof msg.aa === "number" ? msg.aa : cur.aimAngle;
     cur.hasAimAngle = !!msg.ha;
     cur.attackHeld = !!msg.ak;
+    cur.isMobileMode = !!msg.mm;
+    cur.attackAiming = !!msg.md;
+    cur.attackAimPower = msg.md ? 1 : 0;
     if (msg.da) cur.dashPressed = true;
     if (msg.ta) cur.talismanPressed = true;
     if (msg.sq) cur.skillQPressed = true;
@@ -658,6 +662,8 @@ BES.Net = (function () {
       aa: Math.round((inp.aimAngle || 0) * 1000) / 1000,
       ha: inp.hasAimAngle ? 1 : 0,
       ak: inp.attackHeld ? 1 : 0,
+      mm: inp.isMobileMode ? 1 : 0,
+      md: (inp.attackAiming && (inp.attackAimPower || 0) >= 0.25) ? 1 : 0,
       da: inp.dashPressed ? 1 : 0,
       ta: inp.talismanPressed ? 1 : 0,
       sq: inp.skillQPressed ? 1 : 0,

@@ -3907,7 +3907,25 @@ window.BES = window.BES || {};
       }
       p.vx = (p.x - prevX) / Math.max(0.001, dt);
       p.vy = (p.y - prevY) / Math.max(0.001, dt);
-      if (inp.hasAimAngle) {
+      if (p._autoAimLockTimer > 0) p._autoAimLockTimer = Math.max(0, p._autoAimLockTimer - dt);
+      const predManualDrag = !!(inp.attackAiming && (inp.attackAimPower || 0) >= 0.25);
+      const predSwinging = (p.swingVisual > 0 || p.thrustVisual > 0 || p.beadPunchVisual > 0 || p.moktakVisual > 0);
+      let predAutoLocked = false;
+      if (state.isMobileMode && !predManualDrag && (inp.attackHeld || predSwinging || p._autoAimLockTimer > 0) && BES.Entities && BES.Entities.computeMobileAutoAim) {
+        const predTgt = BES.Entities.computeMobileAutoAim(state, p);
+        if (predTgt) {
+          p.aimAngle = predTgt.angle;
+          p._autoAimAngle = predTgt.angle;
+          if (inp.attackHeld) p._autoAimLockTimer = 0.24;
+          p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+          predAutoLocked = true;
+        } else if ((predSwinging || p._autoAimLockTimer > 0) && typeof p._autoAimAngle === "number") {
+          p.aimAngle = p._autoAimAngle;
+          p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+          predAutoLocked = true;
+        }
+      }
+      if (!predAutoLocked && inp.hasAimAngle) {
         p.aimAngle = inp.aimAngle;
         p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
       }
@@ -4069,6 +4087,7 @@ window.BES = window.BES || {};
         } else if (state.scene === "indoor") {
           if (state.isMulti && !BES.Net.isHost()) {
             const inp = BES.Input.poll(state.player, true);
+            inp.isMobileMode = !!state.isMobileMode;
             stepClientPrediction(rawDt, inp);
             if (state.player && !state.player.dead) BES.Net.sendInput(inp, ts);
           } else {

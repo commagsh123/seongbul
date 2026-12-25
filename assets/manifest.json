@@ -1,6 +1,6 @@
 {
-  "version": "2.8.9",
-  "note": "성불시켜드립니다 v2.8.9 4대 히든 서약(무결점·자비의 길·금욕의 수행·맨손의 기개) 즉시 각성 · 전용 오라 · 영구 최고 채수 업적 도감",
+  "version": "2.8.10",
+  "note": "성불시켜드립니다 v2.8.10 멀티플레이어 참가자(클라이언트) 모바일 전용 모드(오토에임·자동장전·스마트부적·드랍자석) 동기화 핫픽스",
   "images": {
     "equip_spear": "assets/sprites/equip_spear.png",
     "equip_shotgun": "assets/sprites/equip_shotgun.png",
