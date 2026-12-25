@@ -5,7 +5,7 @@
 window.BES = window.BES || {};
 
 BES.CONFIG = {
-  VERSION: "v2.8.10",
+  VERSION: "v2.8.11",
   HOF_API_URL: "https://script.google.com/macros/s/AKfycbwJPdiIrBcrIhonvC-tWl7lHRoRn_NgMvXBKR7CjnHwL2SZVmUdyXi5OAsVNI85TPGj/exec",
   ASSET_MANIFEST_URL: "assets/manifest.json",
   ASSET_MANIFEST: {

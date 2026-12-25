@@ -1428,7 +1428,23 @@ window.BES = window.BES || {};
     if (state.isMulti) {
       state.multiWaitingShop = false;
       modalShop.classList.add("hidden");
-      if (BES.Net.isHost()) BES.Net.sendHostEvent("stage_clear", { stageNum: b.stageNum });
+      if (BES.Net.isHost()) {
+        BES.Net.sendHostEvent("stage_clear", {
+          stageNum: b.stageNum,
+          conceptName: (b.concept && b.concept.name) || "",
+          clearedStages: state.clearedStages,
+          stageScore: state.stats.stageScore,
+          elapsed: elapsed,
+          speedScore: speedScore,
+          speedExp: speedExp,
+          remainSec: remainSec,
+          totalScore: state.stats.totalScore,
+          stageDmgDealt: state.stats.stageDmgDealt,
+          stageDmgTaken: state.stats.stageDmgTaken,
+          stageExorcised: state.stats.stageExorcised,
+          karmaCount: b.slainKarmaCount || 0
+        });
+      }
     }
     state.mode = "briefing";
     document.getElementById("briefing-title").textContent = "제 " + b.stageNum + " 채 정화 완료";
@@ -1453,9 +1469,16 @@ window.BES = window.BES || {};
   function advanceNextStage() {
     if (state.mode !== "briefing") return;
     if (state.isMulti && !BES.Net.isHost()) {
+      if (state.clientRewardPicked) return;
+      state.clientRewardPicked = true;
       BES.Audio.uiClick();
       const idx = state.rewardPickedIdx >= 0 ? state.rewardPickedIdx : 0;
       BES.Net.sendClientAction("reward_pick", { idx: idx, ch: state.rewardChoices[idx] || null });
+      const btnNext = document.getElementById("btn-briefing-next");
+      if (btnNext) {
+        btnNext.textContent = "✓ 전리품 확정 완료 (방장 다음 채 이동 대기 중...)";
+        btnNext.disabled = true;
+      }
       showToast("전리품 선택 완료! 방장이 다음 채로 이동할 때까지 대기 중...");
       return;
     }
@@ -3302,6 +3325,11 @@ window.BES = window.BES || {};
           walkTime: Math.round((pl.walkTime || 0) * 10) / 10,
           hp: Math.ceil(pl.hp), maxHp: pl.maxHp, level: pl.level, exp: pl.exp, expNext: pl.expNext,
           talismans: pl.talismans, soulStones: pl.soulStones, ammo: pl.ammo, magSize: pl.magSize,
+          reloading: !!pl.reloading,
+          reloadElapsed: Math.round((pl.reloadElapsed || 0) * 100) / 100,
+          reloadTime: Math.round((pl.reloadTime || 1.2) * 100) / 100,
+          isFocused: !!pl.isFocused,
+          galeTimer: Math.round((pl.galeTimer || 0) * 10) / 10,
           dashCd: Math.round(pl.dashCd * 10) / 10, tacticalCd: Math.round(pl.tacticalCd * 10) / 10,
           consumable: pl.consumable, wardCharges: pl.wardCharges || 0,
           swingVisual: Math.round((pl.swingVisual || 0) * 100) / 100,
@@ -3381,6 +3409,19 @@ window.BES = window.BES || {};
 
   function applyMultiSnapshot(sn) {
     if (!sn) return;
+    // v2.8.11 안전장치: stage_enter 패킷이 유실되어도 호스트가 이미 다음 채 전투 중이면 브리핑 자동 종료!
+    if (state.mode === "briefing" && sn.mode === "playing" && sn.b && sn.b.hp > 0 && sn.stageNum && sn.stageNum !== state.stageNum) {
+      state.stageNum = sn.stageNum;
+      state.multiWaitingShop = false;
+      state.clientRewardPicked = false;
+      const btnNext = document.getElementById("btn-briefing-next");
+      if (btnNext) btnNext.disabled = false;
+      modalBriefing.classList.add("hidden");
+      modalShop.classList.add("hidden");
+      state.mode = "playing";
+      state.scene = "indoor";
+      showToast("제 " + sn.stageNum + " 채 동시 돌입!");
+    }
     state.timeLeft = sn.timeLeft;
     state.stageTimeLeft = sn.stageTimeLeft;
     state.timeFreezeTimer = sn.timeFreezeTimer || 0;
@@ -3538,6 +3579,11 @@ window.BES = window.BES || {};
         local.swordSoulReady = !!sp.swordSoulReady;
         local.hp = sp.hp; local.maxHp = sp.maxHp; local.level = sp.level; local.exp = sp.exp; local.expNext = sp.expNext;
         local.talismans = sp.talismans; local.soulStones = sp.soulStones; local.ammo = sp.ammo; local.magSize = sp.magSize;
+        local.reloading = !!sp.reloading;
+        local.reloadElapsed = sp.reloadElapsed || 0;
+        if (typeof sp.reloadTime === "number" && sp.reloadTime > 0) local.reloadTime = sp.reloadTime;
+        local.isFocused = !!sp.isFocused;
+        local.galeTimer = sp.galeTimer || 0;
         local.dashCd = sp.dashCd; local.tacticalCd = sp.tacticalCd; local.consumable = sp.consumable; local.wardCharges = sp.wardCharges;
         local.beadPunchVisual = Math.max(local.beadPunchVisual || 0, sp.beadPunchVisual || 0);
         local.moktakVisual = Math.max(local.moktakVisual || 0, sp.moktakVisual || 0);
@@ -3704,25 +3750,51 @@ window.BES = window.BES || {};
           modalShop.classList.remove("hidden");
         } else if (ev === "stage_clear") {
           state.multiWaitingShop = false;
+          state.clientRewardPicked = false;
           modalShop.classList.add("hidden");
-          state.clearedStages = (state.clearedStages || 0) + 1;
+          state.clearedStages = payload.clearedStages || ((state.clearedStages || 0) + 1);
           const cliAwakened = evaluateVowsOnStageClear(state.clearedStages);
           renderBriefingVowBanner(cliAwakened);
           state.rewardRerollUsed = false;
-          if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("REWARD_" + (state.stageNum || 1)); state.rewardChoices = BES.Systems.generateRewardChoices(state);
+          if (BES.RNG && BES.RNG.isDaily()) BES.RNG.reseed("REWARD_" + (state.stageNum || 1));
+          state.rewardChoices = BES.Systems.generateRewardChoices(state);
           state.rewardPickedIdx = 0;
           state.mode = "briefing";
-          document.getElementById("briefing-title").textContent = "제 " + (payload.stageNum || state.stageNum) + " 채 정화 완료";
-          document.getElementById("btn-briefing-next").textContent = "선택 전리품 확정 (방장 이동 대기)";
+          const stNum = payload.stageNum || state.stageNum;
+          const cName = payload.conceptName || ((state.building && state.building.concept && state.building.concept.name) || "악령 전각");
+          document.getElementById("briefing-title").textContent = "제 " + stNum + " 채 정화 완료";
+          document.getElementById("briefing-badge").textContent = cName + " · 누적 " + state.clearedStages + "채";
+          document.getElementById("br-stage-score").textContent = (payload.stageScore || 0).toLocaleString();
+          document.getElementById("br-clear-time").textContent = formatTime(payload.elapsed || 0) + " (+" + (payload.speedScore || 0) + ")";
+          document.getElementById("br-total-score").textContent = (payload.totalScore || 0).toLocaleString();
+          document.getElementById("br-dmg-dealt").textContent = (payload.stageDmgDealt || 0).toLocaleString();
+          document.getElementById("br-dmg-taken").textContent = (payload.stageDmgTaken || 0).toLocaleString();
+          document.getElementById("br-exorcised").textContent = (payload.stageExorcised || 0) + "명";
+          document.getElementById("br-deaths").textContent = "업보 " + (payload.karmaCount || 0) + "회";
+          const hpCur = state.player ? Math.ceil(state.player.hp) : 0;
+          const hpMax = state.player ? state.player.maxHp : 100;
+          const lvCur = state.player ? (state.player.level || 1) : 1;
+          document.getElementById("br-hp-carry").textContent =
+            "조기 정화 보너스(잔여 " + (payload.remainSec || 0) + "초): 공적 +" + (payload.speedScore || 0) + " · 경험치 +" + (payload.speedExp || 0) +
+            "  |  남은 체력 " + hpCur + "/" + hpMax + " 그대로 계승 (" + lvCur + "단)";
+          const btnNext = document.getElementById("btn-briefing-next");
+          if (btnNext) {
+            btnNext.disabled = false;
+            btnNext.textContent = "선택 전리품 확정 (방장 이동 대기)";
+          }
           renderRewardChoices();
           modalBriefing.classList.remove("hidden");
         } else if (ev === "stage_enter") {
           state.multiWaitingShop = false;
+          state.clientRewardPicked = false;
+          if (payload && payload.stageNum) state.stageNum = payload.stageNum;
+          const btnNext = document.getElementById("btn-briefing-next");
+          if (btnNext) btnNext.disabled = false;
           modalShop.classList.add("hidden");
           modalBriefing.classList.add("hidden");
           state.mode = "playing";
           state.scene = "indoor";
-          showToast("제 " + payload.stageNum + " 채 동시 돌입!");
+          showToast("제 " + (payload.stageNum || state.stageNum) + " 채 동시 돌입!");
         } else if (ev === "game_over") {
           state.clearedStages = payload.cleared || state.clearedStages;
           state.highestReach = payload.reach || state.highestReach;
@@ -3929,12 +4001,23 @@ window.BES = window.BES || {};
         p.aimAngle = inp.aimAngle;
         p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
       }
-      // 즉각적인 로컬 타격감(모션/효과음) 선반영
+      // 즉각적인 로컬 타격감(모션/효과음) 선반영 (무기 종류·장전 상태 정확히 반영)
       if (inp.attackHeld && clientSfxAtkCd <= 0) {
-        clientSfxAtkCd = 1 / Math.max(1.2, p.aspd || 2.0);
-        if (p.classId === "warrior") { p.swingVisual = 0.19; p.swingDir = -(p.swingDir || 1); BES.Audio.slash(); }
-        else if (p.classId === "monk") { p.beadPunchVisual = 0.18; if (BES.Audio.beadPunch) BES.Audio.beadPunch(); }
-        else { p.muzzleFlash = 0.08; p.gunRecoil = 0.12; BES.Audio.gunshot(); }
+        const useSp = !!(BES.Entities && BES.Entities.isUsingSpecialWeapon && BES.Entities.isUsingSpecialWeapon(p));
+        if (p.classId === "warrior") {
+          clientSfxAtkCd = 1 / Math.max(1.2, p.aspd || 2.0);
+          if (useSp) { p.thrustVisual = 0.20; BES.Audio.slash(); }
+          else { p.swingVisual = 0.19; p.swingDir = -(p.swingDir || 1); BES.Audio.slash(); }
+        } else if (p.classId === "monk") {
+          clientSfxAtkCd = 1 / Math.max(1.2, p.aspd || 2.0);
+          if (useSp) { p.moktakVisual = 0.20; if (BES.Audio.moktakHit) BES.Audio.moktakHit(); }
+          else { p.beadPunchVisual = 0.18; if (BES.Audio.beadPunch) BES.Audio.beadPunch(); }
+        } else if (!p.reloading && (p.ammo > 0 || (p.galeTimer || 0) > 0)) {
+          clientSfxAtkCd = 1 / Math.max(1.2, p.aspd || 2.0);
+          p.muzzleFlash = useSp ? 0.13 : 0.08;
+          p.gunRecoil = 0.12;
+          BES.Audio.gunshot();
+        }
       }
       if (inp.dashPressed && p.dashCd <= 0) BES.Audio.dash();
       if (inp.talismanPressed && p.talismans > 0) BES.Audio.talismanThrow();
@@ -3958,6 +4041,10 @@ window.BES = window.BES || {};
       if (pl.hurtFlash > 0) pl.hurtFlash = Math.max(0, pl.hurtFlash - dt);
       if (pl.beadPunchVisual > 0) pl.beadPunchVisual = Math.max(0, pl.beadPunchVisual - dt);
       if (pl.moktakVisual > 0) pl.moktakVisual = Math.max(0, pl.moktakVisual - dt);
+      if (pl.reloading) {
+        const effRel = (BES.Entities && BES.Entities.getEffectiveReloadTime) ? BES.Entities.getEffectiveReloadTime(pl) : (pl.reloadTime || 1.2);
+        pl.reloadElapsed = Math.min(effRel, (pl.reloadElapsed || 0) + dt);
+      }
       if (pl.pingTimer > 0) pl.pingTimer = Math.max(0, pl.pingTimer - dt);
     }
     // 인질·투사체·플로팅 텍스트 60fps 보간

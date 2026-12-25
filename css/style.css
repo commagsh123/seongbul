@@ -3176,8 +3176,8 @@ html, body {
 /* v2.7.2 버전 배지 · 볼륨 슬라이더 · 실시간 핑 · 퀵 핑 바 · 멀티 MVP 표 */
 .title-version-badge {
   position: absolute;
-  right: 16px;
-  bottom: 12px;
+  left: 14px;
+  top: 12px;
   padding: 3px 10px;
   border-radius: 4px;
   background: rgba(14, 13, 22, 0.72);

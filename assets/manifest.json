@@ -1,6 +1,6 @@
 {
-  "version": "2.8.10",
-  "note": "성불시켜드립니다 v2.8.10 멀티플레이어 참가자(클라이언트) 모바일 전용 모드(오토에임·자동장전·스마트부적·드랍자석) 동기화 핫픽스",
+  "version": "2.8.11",
+  "note": "성불시켜드립니다 v2.8.11 버전 배지 좌상단 이동 · 멀티 브리핑 통계/자동전환 동기화 · 멀티 장전 바 및 무기 모션 보간 핫픽스",
   "images": {
     "equip_spear": "assets/sprites/equip_spear.png",
     "equip_shotgun": "assets/sprites/equip_shotgun.png",
