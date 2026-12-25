@@ -1084,9 +1084,9 @@ window.BES = window.BES || {};
     }
   }
 
-  function buyShopEquip(slot) {
-    if ((state.mode !== "shop" && !state.multiWaitingShop) || !state.player) return;
-    if (state.isMulti && !BES.Net.isHost()) {
+  function buyShopEquip(slot, fromRemote) {
+    if ((!fromRemote && state.mode !== "shop" && !state.multiWaitingShop) || !state.player) return;
+    if (!fromRemote && state.isMulti && !BES.Net.isHost()) {
       BES.Net.sendClientAction("shop_equip", { slot: slot });
       BES.Audio.pickup();
       return;
@@ -3596,12 +3596,22 @@ window.BES = window.BES || {};
         } else if (!isMe) {
           local.pingTimer = 0;
         }
+        const prevUpStr = JSON.stringify(local.upgrades || {});
+        const prevEqStr = JSON.stringify(local.equip || {});
         if (sp.upgrades) local.upgrades = sp.upgrades;
         if (sp.equip) local.equip = sp.equip;
+        const statsChanged = (JSON.stringify(local.upgrades || {}) !== prevUpStr) || (JSON.stringify(local.equip || {}) !== prevEqStr);
+        if (statsChanged) {
+          BES.Entities.recalcPlayerStats(local, local.upgrades, state.hiddenBuffStacks, local.relics || state.relics, local.passives || state.passives);
+        }
         if (isMe) {
           state.player = local;
           state.upgrades = local.upgrades;
           state.equip = local.equip;
+          if (statsChanged) BES.Entities.breakRunVow(state, "no_spend");
+          if (state.mode === "shop" || state.multiWaitingShop) {
+            renderShopModal();
+          }
         }
       }
     }
@@ -3723,12 +3733,15 @@ window.BES = window.BES || {};
             if (BES.Entities.emitNetSfx) BES.Entities.emitNetSfx(state, "quickPing", payload.idx);
           }
         } else if (action === "shop_buy") {
-          buyShopItemFor(rp, payload.itemId);
+          if (buyShopItemFor(rp, payload.itemId)) {
+            BES.Net.sendSnapshot(buildMultiSnapshot(), performance.now(), true);
+          }
         } else if (action === "shop_equip") {
           const savedP = state.player, savedEq = state.equip, savedUp = state.upgrades;
           state.player = rp; state.equip = rp.equip; state.upgrades = rp.upgrades;
-          buyShopEquip(payload.slot);
+          buyShopEquip(payload.slot, true);
           state.player = savedP; state.equip = savedEq; state.upgrades = savedUp;
+          BES.Net.sendSnapshot(buildMultiSnapshot(), performance.now(), true);
         } else if (action === "reward_pick" && payload.ch) {
           const ch = payload.ch;
           if (ch.kind === "relic") rp.relics[ch.id] = (rp.relics[ch.id] || 0) + 1;
@@ -4196,6 +4209,9 @@ window.BES = window.BES || {};
       } else if (state.mode === "shop") {
         BES.Input.pollMenuGamepad("shop");
         BES.Audio.setBgmMode("outdoor");
+        if (state.isMulti && BES.Net.isHost()) {
+          BES.Net.sendSnapshot(buildMultiSnapshot(), ts, false);
+        }
         updateHud(elapsedTotal);
       } else {
         if (state.mode === "paused" || state.mode === "briefing") {

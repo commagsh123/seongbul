@@ -1,5 +1,5 @@
-/* 성불시켜드립니다 v2.8.11 PWA Service Worker (오프라인 싱글플레이 지원) */
-const CACHE_NAME = "seongbul-cache-v2.8.11";
+/* 성불시켜드립니다 v2.8.12 PWA Service Worker (오프라인 싱글플레이 지원) */
+const CACHE_NAME = "seongbul-cache-v2.8.12";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

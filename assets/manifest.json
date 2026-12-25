@@ -1,6 +1,6 @@
 {
-  "version": "2.8.11",
-  "note": "성불시켜드립니다 v2.8.11 버전 배지 좌상단 이동 · 멀티 브리핑 통계/자동전환 동기화 · 멀티 장전 바 및 무기 모션 보간 핫픽스",
+  "version": "2.8.12",
+  "note": "성불시켜드립니다 v2.8.12 멀티플레이어 팀원 영혼상점(능력치·장비 구매/강화) 동기화 및 실시간 UI·스탯 반영 핫픽스",
   "images": {
     "equip_spear": "assets/sprites/equip_spear.png",
     "equip_shotgun": "assets/sprites/equip_shotgun.png",
