@@ -3409,7 +3409,9 @@ window.BES = window.BES || {};
 
   function applyMultiSnapshot(sn) {
     if (!sn) return;
-    // v2.8.11 안전장치: stage_enter 패킷이 유실되어도 호스트가 이미 다음 채 전투 중이면 브리핑 자동 종료!
+    // v2.8.11~13 안전장치: stage_enter / wipe 패킷 유실 시 스냅샷 기준으로 브리핑·상점 상태 자동 동기화
+    const myPidSnap = BES.Net ? BES.Net.getPid() : 0;
+    const mySnapP = (sn.players || []).find(function (x) { return x.pid === myPidSnap; });
     if (state.mode === "briefing" && sn.mode === "playing" && sn.b && sn.b.hp > 0 && sn.stageNum && sn.stageNum !== state.stageNum) {
       state.stageNum = sn.stageNum;
       state.multiWaitingShop = false;
@@ -3421,6 +3423,19 @@ window.BES = window.BES || {};
       state.mode = "playing";
       state.scene = "indoor";
       showToast("제 " + sn.stageNum + " 채 동시 돌입!");
+    } else if ((state.mode === "shop" || state.multiWaitingShop) && sn.mode === "playing" && mySnapP && !mySnapP.dead) {
+      if (sn.stageNum) state.stageNum = sn.stageNum;
+      state.multiWaitingShop = false;
+      modalShop.classList.add("hidden");
+      modalBriefing.classList.add("hidden");
+      state.mode = "playing";
+      state.scene = "indoor";
+      showToast("제 " + (sn.stageNum || state.stageNum) + " 채 동시 돌입!");
+    } else if (sn.mode === "shop" && (state.mode !== "shop" || state.multiWaitingShop)) {
+      state.multiWaitingShop = false;
+      state.mode = "shop";
+      renderShopModal("파티 전멸");
+      modalShop.classList.remove("hidden");
     }
     state.timeLeft = sn.timeLeft;
     state.stageTimeLeft = sn.stageTimeLeft;
@@ -4139,7 +4154,9 @@ window.BES = window.BES || {};
     }
 
     // 10분 전체 시계 (실내 전투 및 사망 팝업 영혼상점 중 계속 진행) + 채별 1분 시계 (실내 전투 중 진행)
-    if (state.timerActive && state.scene === "indoor" && state.purifyAnim <= 0 && !(state.bossLootTimer > 0) && (state.mode === "playing" || state.mode === "shop")) {
+    // v2.8.13: 멀티플레이어 참가자(클라이언트)는 독자적 시간 초과/종료 판정 금지 (호스트 단일 권한)
+    const isMultiClient = !!(state.isMulti && BES.Net && !BES.Net.isHost());
+    if (!isMultiClient && state.timerActive && state.scene === "indoor" && state.purifyAnim <= 0 && !(state.bossLootTimer > 0) && (state.mode === "playing" || state.mode === "shop")) {
       if (state.timeFreezeTimer > 0) {
         state.timeFreezeTimer = Math.max(0, state.timeFreezeTimer - rawDt);
       } else {
@@ -4164,6 +4181,12 @@ window.BES = window.BES || {};
             handlePlayerDeath("제한 시간 초과");
           }
         }
+      }
+    } else if (isMultiClient && state.mode === "playing" && state.scene === "indoor" && state.timeFreezeTimer <= 0) {
+      const ceilSec = Math.ceil(state.stageTimeLeft);
+      if (ceilSec <= 10 && ceilSec >= 1 && ceilSec < state.lastDrumSec) {
+        state.lastDrumSec = ceilSec;
+        BES.Audio.drumBeat(ceilSec <= 5);
       }
     }
 
