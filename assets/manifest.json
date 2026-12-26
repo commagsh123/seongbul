@@ -1,6 +1,6 @@
 {
-  "version": "2.8.13",
-  "note": "성불시켜드립니다 v2.8.13 멀티플레이어 45초 초과·전멸 상점 교착(데드락) 방지 및 호스트 단일 타이머 권한 핫픽스",
+  "version": "2.8.14",
+  "note": "성불시켜드립니다 v2.8.14 멀티 5분 종료 팀원 결과창·기여도·기록등록 정상화 · 대기실 모바일 모드 토글 · 팀원 대시 로컬 예측/잔상 보강",
   "images": {
     "equip_spear": "assets/sprites/equip_spear.png",
     "equip_shotgun": "assets/sprites/equip_shotgun.png",
