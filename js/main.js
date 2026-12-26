@@ -3720,6 +3720,7 @@ window.BES = window.BES || {};
       onLobby: renderLobbyUI,
       onGameStarted: function (lb) { startMultiRun(lb); },
       onGameEnded: function () {
+        if (state.mode === "gameover") return;
         returnToTitle(true);
       },
       onSnapshot: applyMultiSnapshot,
@@ -3827,6 +3828,11 @@ window.BES = window.BES || {};
           state.clearedStages = payload.cleared || state.clearedStages;
           state.highestReach = payload.reach || state.highestReach;
           state.multiMvpRows = payload.mvpRows || null;
+          if (typeof payload.totalScore === "number") state.stats.totalScore = payload.totalScore;
+          if (typeof payload.totalDmgDealt === "number") state.stats.totalDmgDealt = payload.totalDmgDealt;
+          if (typeof payload.totalDmgTaken === "number") state.stats.totalDmgTaken = payload.totalDmgTaken;
+          if (typeof payload.totalExorcised === "number") state.stats.totalExorcised = payload.totalExorcised;
+          if (typeof payload.totalDeaths === "number") state.stats.totalDeaths = payload.totalDeaths;
           showFinalGameOver();
         }
       },
@@ -3979,7 +3985,27 @@ window.BES = window.BES || {};
       const mx = inp.moveX || 0, my = inp.moveY || 0;
       const mlen = Math.hypot(mx, my);
       const prevX = p.x, prevY = p.y;
-      if (mlen > 0.05) {
+      if (inp.dashPressed && p.dashCd <= 0 && (p.dashTimer || 0) <= 0) {
+        let ddx = mx, ddy = my;
+        if (Math.hypot(ddx, ddy) < 0.1) {
+          ddx = Math.cos(p.aimAngle || 0);
+          ddy = Math.sin(p.aimAngle || 0);
+        } else {
+          const dlen = Math.hypot(ddx, ddy);
+          ddx /= dlen; ddy /= dlen;
+        }
+        p.dashDirX = ddx;
+        p.dashDirY = ddy;
+        p.dashTimer = 0.19;
+        p.dashCd = p.dashMaxCd || 1.5;
+        BES.Audio.dash();
+      }
+      if ((p.dashTimer || 0) > 0) {
+        p.dashTimer = Math.max(0, p.dashTimer - dt);
+        p.x += (p.dashDirX || 0) * (p.spd || 184) * 2.85 * dt;
+        p.y += (p.dashDirY || 0) * (p.spd || 184) * 2.85 * dt;
+        state.afterimages.push({ x: p.x, y: p.y, facing: p.facing, classId: p.classId, life: 0.2, maxLife: 0.2 });
+      } else if (mlen > 0.05) {
         const effSpd = (p.spd || 184) * (1 - ((b.stageSpec && b.stageSpec.moveSlow) || 0));
         p.x += (mx / Math.max(1, mlen)) * effSpd * dt;
         p.y += (my / Math.max(1, mlen)) * effSpd * dt;
@@ -4047,7 +4073,6 @@ window.BES = window.BES || {};
           BES.Audio.gunshot();
         }
       }
-      if (inp.dashPressed && p.dashCd <= 0) BES.Audio.dash();
       if (inp.talismanPressed && p.talismans > 0) BES.Audio.talismanThrow();
       if (inp.tacticalFPressed && p.tacticalCd <= 0) BES.Audio.tacticalF(p.classId !== "gunner");
       if (inp.skillQPressed && p.soulStones > 0) BES.Audio.skillQ();
@@ -4104,6 +4129,10 @@ window.BES = window.BES || {};
       ft.y += ft.vy * dt;
       ft.life -= dt;
       if (ft.life <= 0) state.floatTexts.splice(i, 1);
+    }
+    for (let i = state.afterimages.length - 1; i >= 0; i--) {
+      state.afterimages[i].life -= dt;
+      if (state.afterimages[i].life <= 0) state.afterimages.splice(i, 1);
     }
     for (let i = state.beams.length - 1; i >= 0; i--) {
       state.beams[i].life -= dt;
@@ -4164,8 +4193,16 @@ window.BES = window.BES || {};
         if (state.timeLeft <= 0) {
           state.timeLeft = 0;
           if (state.isMulti && BES.Net.isHost()) {
-            BES.Net.sendHostEvent("game_over", { cleared: state.clearedStages, reach: state.highestReach, mvpRows: buildMultiMvpRows() });
-            BES.Net.sendEndGame();
+            BES.Net.sendHostEvent("game_over", {
+              cleared: state.clearedStages,
+              reach: state.highestReach,
+              mvpRows: buildMultiMvpRows(),
+              totalScore: state.stats.totalScore,
+              totalDmgDealt: state.stats.totalDmgDealt,
+              totalDmgTaken: state.stats.totalDmgTaken,
+              totalExorcised: state.stats.totalExorcised,
+              totalDeaths: state.stats.totalDeaths
+            });
           }
           showFinalGameOver();
         } else if (state.mode === "playing") {
@@ -4324,14 +4361,29 @@ window.BES = window.BES || {};
   }
   const mobModeBtn = document.getElementById("btn-mobile-mode-toggle");
   const mobModeLbl = document.getElementById("mobile-mode-label");
+  const lobbyMobBtn = document.getElementById("btn-lobby-mobile-mode");
   function syncMobileModeUI() {
-    if (!mobModeBtn || !mobModeLbl) return;
-    mobModeBtn.classList.toggle("active", mobileModeOn);
-    mobModeLbl.textContent = "📱 모바일 전용 모드 (스마트 조준 · 자동 장전): " + (mobileModeOn ? "켜짐 ✓" : "꺼짐");
+    if (mobModeBtn && mobModeLbl) {
+      mobModeBtn.classList.toggle("active", mobileModeOn);
+      mobModeLbl.textContent = "📱 모바일 전용 모드 (스마트 조준 · 자동 장전): " + (mobileModeOn ? "켜짐 ✓" : "꺼짐");
+    }
+    if (lobbyMobBtn) {
+      lobbyMobBtn.classList.toggle("active", mobileModeOn);
+      lobbyMobBtn.style.borderColor = mobileModeOn ? "#59d99b" : "";
+      lobbyMobBtn.style.color = mobileModeOn ? "#7cf2c8" : "";
+      lobbyMobBtn.textContent = "📱 모바일 모드: " + (mobileModeOn ? "켜짐 ✓" : "꺼짐");
+    }
   }
+  syncMobileModeUI();
   if (mobModeBtn) {
-    syncMobileModeUI();
     mobModeBtn.addEventListener("click", function () {
+      BES.Audio.uiClick();
+      mobileModeOn = !mobileModeOn;
+      syncMobileModeUI();
+    });
+  }
+  if (lobbyMobBtn) {
+    lobbyMobBtn.addEventListener("click", function () {
       BES.Audio.uiClick();
       mobileModeOn = !mobileModeOn;
       syncMobileModeUI();
